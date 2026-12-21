@@ -1,0 +1,3130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>소그룹(구역) 보고서 시스템 — 주일 · 구역 출석 통합</title>
+
+  <!-- Pretendard 웹폰트 -->
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS CDN (엑셀 .xlsx/.xls/.csv 처리, 실패 시 CSV 폴백) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Pretendard Variable"', 'Pretendard', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            admin: { 50: '#F1F5F9', 100: '#E2E8F0', 200: '#CBD5E1', 600: '#2563EB', 700: '#1E3A5F', 800: '#162C49', 900: '#0F1F33' },
+            leader: { 50: '#F0FDFA', 100: '#CCFBF1', 200: '#99F6E4', 600: '#0D9488', 700: '#0F766E', 800: '#115E59', 900: '#134E4A' },
+            sunday: { 50: '#EFF6FF', 100: '#DBEAFE', 200: '#BFDBFE', 600: '#2563EB', 700: '#1D4ED8' }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --accent: #1E3A5F;
+      --accent-bright: #2563EB;
+      --accent-soft: #EEF2F6;
+      --accent-border: #CBD5E1;
+      --accent-text: #1E3A5F;
+      --sunday: #2563EB;
+      --sunday-soft: #EFF6FF;
+      --cell: #0F766E;
+      --cell-soft: #F0FDFA;
+      --bg-app: #F4F6F9;
+    }
+
+    body[data-role="leader"] {
+      --accent: #0F766E;
+      --accent-bright: #0D9488;
+      --accent-soft: #F0FDFA;
+      --accent-border: #99F6E4;
+      --accent-text: #0F766E;
+    }
+
+    html, body {
+      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      background-color: var(--bg-app);
+      color: #0F172A;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+
+    .bg-accent { background-color: var(--accent) !important; }
+    .bg-accent-soft { background-color: var(--accent-soft) !important; }
+    .text-accent { color: var(--accent-text) !important; }
+    .border-accent { border-color: var(--accent-border) !important; }
+
+    /* 스크롤바 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+    /* -----------------------------------------------------------
+       실시간 뷰포트 시뮬레이터 (.vp-auto / .vp-desktop / .vp-tablet / .vp-mobile)
+    ----------------------------------------------------------- */
+    #viewport-stage {
+      min-height: calc(100vh - 52px);
+      transition: background 0.25s ease, padding 0.25s ease;
+    }
+    #viewport-stage.vp-desktop,
+    #viewport-stage.vp-tablet,
+    #viewport-stage.vp-mobile {
+      background: #DDE3EC;
+      padding: 16px 10px 32px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    #app-frame {
+      width: 100%;
+      min-height: calc(100vh - 52px);
+      background: var(--bg-app);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      transition: max-width 0.28s ease, box-shadow 0.28s ease, border-radius 0.28s ease;
+    }
+
+    /* PC 뷰 */
+    .vp-desktop #app-frame {
+      max-width: 1320px;
+      min-height: calc(100vh - 84px);
+      border-radius: 18px;
+      box-shadow: 0 22px 50px rgba(15, 23, 42, 0.14);
+      border: 1px solid #CBD5E1;
+      overflow: hidden;
+    }
+    .vp-desktop .v-sidebar { display: flex !important; }
+    .vp-desktop .v-tablet-nav { display: none !important; }
+    .vp-desktop .v-mobile-nav { display: none !important; }
+    .vp-desktop .v-main-pad { padding: 24px !important; padding-bottom: 32px !important; }
+    .vp-desktop .v-kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+    .vp-desktop .v-chart-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .vp-desktop .v-att-table { display: block !important; }
+    .vp-desktop .v-att-cards { display: none !important; }
+    .vp-desktop .v-rpt-table { display: block !important; }
+    .vp-desktop .v-rpt-cards { display: none !important; }
+
+    /* 태블릿 뷰 (820px iPad 비율) */
+    .vp-tablet #app-frame {
+      max-width: 820px;
+      min-height: 920px;
+      border-radius: 24px;
+      box-shadow: 0 24px 58px rgba(15, 23, 42, 0.2);
+      border: 8px solid #1E293B;
+      overflow: hidden;
+    }
+    .vp-tablet .v-sidebar { display: none !important; }
+    .vp-tablet .v-tablet-nav { display: flex !important; }
+    .vp-tablet .v-mobile-nav { display: none !important; }
+    .vp-tablet .v-main-pad { padding: 18px !important; padding-bottom: 28px !important; }
+    .vp-tablet .v-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .vp-tablet .v-chart-grid { grid-template-columns: 1fr !important; }
+    .vp-tablet .v-att-table { display: block !important; }
+    .vp-tablet .v-att-cards { display: none !important; }
+    .vp-tablet .v-rpt-table { display: none !important; }
+    .vp-tablet .v-rpt-cards { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+
+    /* 모바일 뷰 (390px) */
+    .vp-mobile #app-frame {
+      max-width: 390px;
+      min-height: 780px;
+      border-radius: 34px;
+      box-shadow: 0 26px 64px rgba(15, 23, 42, 0.25);
+      border: 9px solid #0F172A;
+      overflow-x: hidden;
+    }
+    .vp-mobile .v-sidebar { display: none !important; }
+    .vp-mobile .v-tablet-nav { display: none !important; }
+    .vp-mobile .v-mobile-nav { display: flex !important; position: sticky !important; bottom: 0; }
+    .vp-mobile .v-main-pad { padding: 12px !important; padding-bottom: 18px !important; }
+    .vp-mobile .v-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+    .vp-mobile .v-kpi-span-mobile { grid-column: span 2 / span 2 !important; }
+    .vp-mobile .v-chart-grid { grid-template-columns: 1fr !important; }
+    .vp-mobile .v-att-table { display: none !important; }
+    .vp-mobile .v-att-cards { display: grid !important; grid-template-columns: 1fr !important; }
+    .vp-mobile .v-rpt-table { display: none !important; }
+    .vp-mobile .v-rpt-cards { display: grid !important; grid-template-columns: 1fr !important; }
+    .vp-mobile .v-hide-mobile { display: none !important; }
+    .vp-mobile .v-col-1-mobile { grid-template-columns: 1fr !important; }
+
+    /* 자동 반응형 기본 미디어쿼리 */
+    .vp-auto .v-sidebar { display: none; }
+    .vp-auto .v-tablet-nav { display: none; }
+    .vp-auto .v-mobile-nav { display: flex; }
+    .vp-auto .v-att-table { display: none; }
+    .vp-auto .v-att-cards { display: grid; }
+    .vp-auto .v-rpt-table { display: none; }
+    .vp-auto .v-rpt-cards { display: grid; }
+    @media (min-width: 768px) {
+      .vp-auto .v-tablet-nav { display: flex; }
+      .vp-auto .v-mobile-nav { display: none; }
+      .vp-auto .v-att-table { display: block; }
+      .vp-auto .v-att-cards { display: none; }
+      .vp-auto .v-rpt-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (min-width: 1024px) {
+      .vp-auto .v-sidebar { display: flex; }
+      .vp-auto .v-tablet-nav { display: none; }
+      .vp-auto .v-rpt-table { display: block; }
+      .vp-auto .v-rpt-cards { display: none; }
+    }
+
+    /* Sticky 좌측 고정 열 (출석현황표 매트릭스) */
+    .sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 10;
+      background: #ffffff;
+      box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.08);
+    }
+
+    /* SVG 툴팁 */
+    #svg-chart-tooltip {
+      position: fixed;
+      z-index: 90;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.94);
+      color: #ffffff;
+      padding: 8px 11px;
+      border-radius: 10px;
+      font-size: 11px;
+      line-height: 1.45;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.28);
+      transform: translate(-50%, -115%);
+      transition: opacity 0.12s ease;
+      white-space: nowrap;
+    }
+
+    /* 애니메이션 */
+    .fade-in { animation: fadeInUp 0.22s ease-out; }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(5px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* 인쇄(@media print) 최적화 */
+    @media print {
+      body { background: #fff !important; }
+      #viewport-toolbar, .no-print, .v-sidebar, .v-tablet-nav, .v-mobile-nav, #app-header, #impersonation-banner, #main-workspace, #svg-chart-tooltip {
+        display: none !important;
+      }
+      #report-detail-modal {
+        position: static !important;
+        display: block !important;
+        background: transparent !important;
+        padding: 0 !important;
+      }
+      #report-detail-modal > div {
+        max-width: 100% !important;
+        max-height: none !important;
+        box-shadow: none !important;
+        border: 1px solid #CBD5E1 !important;
+      }
+    }
+  </style>
+</head>
+<body data-role="admin" class="antialiased">
+
+  <!-- 최상단 고정 뷰 전환 바 -->
+  <div id="viewport-toolbar" class="no-print sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-slate-200 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-admin-700 text-white" id="toolbar-logo"></span>
+      <span class="text-xs sm:text-sm font-bold text-slate-800">소그룹(구역) 보고서</span>
+      <span id="storage-mode-badge" class="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+        <span>localStorage 자동 누적</span>
+      </span>
+    </div>
+
+    <div class="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200" role="group" aria-label="뷰 전환">
+      <button type="button" data-vp="vp-auto" class="vp-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition flex items-center gap-1 bg-white text-slate-900 shadow-sm">
+        <span>자동 반응형</span>
+      </button>
+      <button type="button" data-vp="vp-desktop" class="vp-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition flex items-center gap-1 text-slate-600 hover:text-slate-900">
+        <span>PC 뷰</span>
+      </button>
+      <button type="button" data-vp="vp-tablet" class="vp-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition flex items-center gap-1 text-slate-600 hover:text-slate-900">
+        <span>태블릿 뷰</span>
+      </button>
+      <button type="button" data-vp="vp-mobile" class="vp-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition flex items-center gap-1 text-slate-600 hover:text-slate-900">
+        <span>모바일 뷰</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- SVG 차트 공용 툴팁 -->
+  <div id="svg-chart-tooltip" class="hidden"></div>
+
+  <!-- 뷰포트 스테이지 -->
+  <div id="viewport-stage" class="vp-auto">
+    <div id="app-frame">
+
+      <!-- =======================================================
+           로그인 화면 (RBAC 게이트)
+      ======================================================= -->
+      <div id="login-screen" class="flex-1 flex flex-col justify-center items-center p-4 sm:p-8 bg-gradient-to-br from-slate-100 via-white to-teal-50/70">
+        <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <!-- 좌측: ID/PW 폼 -->
+          <div class="lg:col-span-6 bg-white rounded-3xl border border-slate-200 shadow-lg p-6 sm:p-8 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center gap-3 mb-6">
+                <div id="login-brand-icon" class="w-11 h-11 rounded-2xl bg-admin-700 text-white flex items-center justify-center shadow-sm"></div>
+                <div>
+                  <h1 class="text-lg sm:text-xl font-bold text-slate-900">소그룹(구역) 보고서 시스템</h1>
+                  <p class="text-xs text-slate-500 mt-0.5">주일출석 · 구역출석 분리·통합 관리</p>
+                </div>
+              </div>
+
+              <form id="login-form" class="space-y-4">
+                <div>
+                  <label for="login-username" class="block text-xs font-semibold text-slate-700 mb-1.5">아이디</label>
+                  <input type="text" id="login-username" required placeholder="예: pastor 또는 leader1" autocomplete="username" class="w-full min-h-[46px] px-4 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-admin-700 focus:ring-2 focus:ring-admin-100 text-sm outline-none transition" />
+                </div>
+                <div>
+                  <label for="login-pin" class="block text-xs font-semibold text-slate-700 mb-1.5">비밀번호 (4자리 PIN)</label>
+                  <input type="password" id="login-pin" required maxlength="4" inputmode="numeric" placeholder="••••" autocomplete="current-password" class="w-full min-h-[46px] px-4 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-admin-700 focus:ring-2 focus:ring-admin-100 text-sm tracking-[0.35em] outline-none transition" />
+                </div>
+                <p id="login-error" class="hidden text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></p>
+                <button type="submit" class="w-full min-h-[46px] rounded-xl bg-admin-700 hover:bg-admin-800 text-white text-sm font-bold shadow-sm transition">
+                  로그인
+                </button>
+              </form>
+            </div>
+            <p class="mt-6 pt-4 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
+              ※ 본 앱은 브라우저 <code class="font-semibold text-slate-700">localStorage</code>에 데이터를 자동 누적 저장합니다. 코드 상단에 Firestore 연동 어댑터 구조가 분리되어 있어 추후 즉시 클라우드로 전환할 수 있습니다.
+            </p>
+          </div>
+
+          <!-- 우측: 빠른 테스트 로그인 -->
+          <div class="lg:col-span-6 bg-white rounded-3xl border border-slate-200 shadow-lg p-6 sm:p-8 flex flex-col justify-center space-y-4">
+            <div>
+              <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">빠른 테스트 로그인</span>
+              <h2 class="text-base sm:text-lg font-bold text-slate-900 mt-2">역할을 선택해 바로 체험하세요</h2>
+              <p class="text-xs text-slate-500 mt-0.5">목회자는 전체 1~4구역을, 리더는 본인 구역 데이터만 볼 수 있습니다.</p>
+            </div>
+            <div id="quick-login-list" class="space-y-2"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- =======================================================
+           인증 후 메인 워크스페이스
+      ======================================================= -->
+      <div id="authenticated-app" class="hidden flex-1 flex flex-col min-h-0">
+
+        <!-- 목회자 전용 리더 미리보기 경고 배너 -->
+        <div id="impersonation-banner" class="hidden no-print sticky top-0 z-40 bg-amber-500 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+          <div class="text-xs sm:text-sm font-bold" id="impersonation-text">구역 리더 화면 미리보기 중</div>
+          <button type="button" id="btn-exit-impersonation" class="px-3 py-1 rounded-lg bg-white text-amber-700 hover:bg-amber-50 text-xs font-bold shadow-sm">목회자로 복귀</button>
+        </div>
+
+        <div id="main-workspace" class="flex flex-1 w-full min-h-0">
+          <!-- PC 좌측 고정 사이드바 -->
+          <aside class="v-sidebar flex-col w-64 shrink-0 bg-white border-r border-slate-200 justify-between">
+            <div class="p-4">
+              <div class="pb-4 mb-4 border-b border-slate-100 flex items-center gap-3">
+                <div id="sidebar-brand-icon" class="w-10 h-10 rounded-xl bg-accent text-white flex items-center justify-center shadow-sm shrink-0"></div>
+                <div class="min-w-0">
+                  <p class="text-sm font-bold text-slate-900 truncate">소그룹 보고서</p>
+                  <span id="sidebar-role-badge" class="inline-flex mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-accent-soft text-accent border border-accent">관리자</span>
+                </div>
+              </div>
+
+              <nav id="sidebar-nav" class="space-y-1"></nav>
+
+              <!-- 목회자 전용 리더 미리보기 스위처 -->
+              <div id="sidebar-impersonate-box" class="hidden mt-6 pt-4 border-t border-slate-100">
+                <p class="text-[11px] font-bold text-slate-500 mb-2">리더 화면 미리보기</p>
+                <div id="impersonate-buttons" class="grid grid-cols-1 gap-1.5"></div>
+              </div>
+            </div>
+
+            <div class="p-4 border-t border-slate-100 bg-slate-50/70 space-y-2.5">
+              <div class="flex items-center gap-2.5">
+                <div id="sidebar-avatar" class="w-9 h-9 rounded-full bg-accent text-white text-xs font-bold flex items-center justify-center shrink-0">목</div>
+                <div class="min-w-0">
+                  <p id="sidebar-user-name" class="text-xs font-bold text-slate-900 truncate">담임목사</p>
+                  <p id="sidebar-user-sub" class="text-[11px] text-slate-500 truncate">전체 구역 관리</p>
+                </div>
+              </div>
+              <button type="button" class="btn-logout w-full min-h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">로그아웃</button>
+            </div>
+          </aside>
+
+          <!-- 우측 메인 영역 -->
+          <div class="flex-1 flex flex-col min-w-0">
+            <!-- 상단 헤더 -->
+            <header id="app-header" class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-3 sm:px-5 py-3 flex items-center justify-between gap-2">
+              <div class="min-w-0 flex items-center gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <h2 id="page-title" class="text-base sm:text-lg font-bold text-slate-900 truncate">대시보드</h2>
+                    <span id="header-role-badge" class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-accent-soft text-accent border border-accent whitespace-nowrap">관리자</span>
+                  </div>
+                  <p id="page-subtitle" class="text-xs text-slate-500 truncate v-hide-mobile">주일출석과 구역출석 현황을 한눈에 확인합니다.</p>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                <span id="header-user-pill" class="hidden sm:inline-flex text-xs font-semibold text-slate-600 v-hide-mobile"></span>
+                <button type="button" class="btn-logout min-h-[36px] px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50">로그아웃</button>
+              </div>
+            </header>
+
+            <!-- 태블릿 상단 가로 탭 네비게이션 -->
+            <nav id="tablet-nav" class="v-tablet-nav bg-white border-b border-slate-200 px-3 py-2 gap-1.5 overflow-x-auto"></nav>
+
+            <!-- 메인 본문 -->
+            <main id="main-content" class="v-main-pad flex-1 p-4 sm:p-6 max-w-[1280px] w-full mx-auto space-y-4"></main>
+          </div>
+        </div>
+
+        <!-- 모바일 하단 고정 네비게이션 바 (5개 탭) -->
+        <nav id="mobile-nav" class="v-mobile-nav fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 px-1 py-1.5 items-center justify-around shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"></nav>
+      </div>
+    </div>
+  </div>
+
+  <!-- 보고서 상세 / 피드백 / 인쇄 모달 -->
+  <div id="report-detail-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm p-3 sm:p-6 flex items-center justify-center">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div>
+          <span id="rdm-group-badge" class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold bg-accent-soft text-accent border border-accent"></span>
+          <h3 id="rdm-title" class="text-base sm:text-lg font-bold text-slate-900 mt-1">보고서 상세</h3>
+        </div>
+        <button type="button" id="rdm-close" class="no-print w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center">✕</button>
+      </div>
+      <div id="rdm-body" class="p-5 overflow-y-auto space-y-4 text-sm"></div>
+      <div id="rdm-footer" class="no-print px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2"></div>
+    </div>
+  </div>
+
+  <!-- 개인 성도 출석 상세 모달 -->
+  <div id="member-detail-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm p-3 sm:p-6 flex items-center justify-center">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div>
+          <span id="mdm-group-badge" class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold bg-accent-soft text-accent border border-accent"></span>
+          <h3 id="mdm-title" class="text-base sm:text-lg font-bold text-slate-900 mt-1">성도 출석 상세</h3>
+        </div>
+        <button type="button" id="mdm-close" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center">✕</button>
+      </div>
+      <div id="mdm-body" class="p-5 overflow-y-auto space-y-4 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- 인앱 확인 모달 (alert/confirm 대체) -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-sm p-4 flex items-center justify-center">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-sm p-5 space-y-4">
+      <div>
+        <h4 id="cm-title" class="text-base font-bold text-slate-900">확인</h4>
+        <p id="cm-msg" class="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed"></p>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" id="cm-cancel" class="min-h-[38px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50">취소</button>
+        <button type="button" id="cm-ok" class="min-h-[38px] px-4 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 -->
+  <div id="toast-container" class="no-print fixed bottom-20 lg:bottom-5 right-4 z-[80] flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /* =====================================================================
+       0. 저장소 어댑터 (향후 Firestore 연동을 위한 구조 분리)
+       - 현재는 localStorage 폴백으로 즉시 누적 저장
+    ===================================================================== */
+    const STORAGE_CONFIG = {
+      mode: 'localStorage', // 'firestore' 로 전환 시 어댑터 연결
+      keys: {
+        db: 'church_sg_v3_dual_attendance_db',
+        session: 'church_sg_v3_session',
+        firebase: 'church_sg_v3_firebase_config'
+      }
+    };
+
+    const MEMBER_ROLES = ['성도', '집사', '안수집사', '권사', '장로', '전도사', '목사', '청년', '학생', '구역장', '새가족'];
+    const MEMBER_POSITIONS = ['구역원', '총무', '리더'];
+    const MEMBER_STATUSES = ['활동', '새가족', '전출', '휴면', '군입대'];
+
+    const WEEKS = ['2026-11-15', '2026-11-22', '2026-11-29', '2026-12-06', '2026-12-13', '2026-12-20'];
+    const LATEST_WEEK = '2026-12-20';
+
+    const STATUS_META = {
+      present: { label: '출석', short: '출', bg: '#DCFCE7', text: '#15803D', border: '#86EFAC' },
+      online:  { label: '온라인', short: '온', bg: '#DBEAFE', text: '#1D4ED8', border: '#93C5FD' },
+      excused: { label: '사유', short: '사', bg: '#FEF3C7', text: '#B45309', border: '#FCD34D' },
+      absent:  { label: '결석', short: '결', bg: '#FEE2E2', text: '#B91C1C', border: '#FCA5A5' }
+    };
+
+    const REPORT_STATUS_META = {
+      draft:       { label: '임시저장', bg: 'bg-slate-100', text: 'text-slate-700', border: 'border-slate-200' },
+      sunday_done: { label: '주일완료', bg: 'bg-sky-50', text: 'text-sky-700', border: 'border-sky-200' },
+      submitted:   { label: '제출완료', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },
+      reviewed:    { label: '목회자 확인', bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border-indigo-200' }
+    };
+
+    /* -----------------------------------------------------------------
+       1. 인라인 SVG 아이콘 (깨짐 없는 고정 벡터)
+    ----------------------------------------------------------------- */
+    const ICONS = {
+      church: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="M10 4h4"/><path d="M6 10v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V10l-6-4-6 4Z"/><path d="M10 21v-5a2 2 0 1 1 4 0v5"/></svg>`,
+      dashboard: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>`,
+      check: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
+      matrix: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/></svg>`,
+      reports: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>`,
+      manage: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      download: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+      print: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`
+    };
+
+    /* -----------------------------------------------------------------
+       2. 전역 상태
+    ----------------------------------------------------------------- */
+    let db = { groups: [], users: [], members: [], reports: [] };
+    let currentUser = null;
+    let impersonatedLeader = null;
+    let activeTab = 'dashboard';
+    let dashboardWeek = LATEST_WEEK;
+    let dashboardGroupFilter = 'all';
+    let dashboardAlertTab = 'all';
+    let includeOnline = true;
+    let matrixMode = 'both'; // 'both' | 'sunday' | 'cell'
+    let matrixCrossFilter = 'all';
+    let matrixSearch = '';
+    let formDraft = null;
+    let confirmAction = null;
+
+    // 관리자 전용 [구역·명단 관리] 상태
+    let manageSubTab = 'zones'; // 'zones' | 'members' | 'excel' | 'cloud'
+    let mgMemberGroup = 'all';
+    let mgMemberStatus = 'all';
+    let mgMemberSearch = '';
+    let mgSelectedMemberIds = new Set();
+    let excelPreview = null; // { rows, stats, headers }
+    let firebaseRuntime = { connected: false, db: null, unsub: null, error: '' };
+
+    /* -----------------------------------------------------------------
+       3. RBAC 중앙 인가 헬퍼 (모든 데이터 조회·수정·통계가 통과)
+    ----------------------------------------------------------------- */
+    function getEffectiveUser() {
+      if (currentUser && currentUser.role === 'admin' && impersonatedLeader) {
+        return impersonatedLeader;
+      }
+      return currentUser;
+    }
+
+    function isAdminView() {
+      const u = getEffectiveUser();
+      return Boolean(u && u.role === 'admin');
+    }
+
+    function canAccessGroup(user, groupId) {
+      if (!user) return false;
+      if (user.role === 'admin') return true;
+      return user.groupId === groupId;
+    }
+
+    function getAuthorizedGroups(user = getEffectiveUser(), includeArchived = false) {
+      if (!user) return [];
+      const base = user.role === 'admin'
+        ? [...db.groups]
+        : db.groups.filter(g => g.id === user.groupId);
+      return includeArchived ? base : base.filter(g => !g.archived);
+    }
+
+    function getAuthorizedMembers(user = getEffectiveUser(), groupId = null) {
+      if (!user) return [];
+      if (user.role === 'admin') {
+        return groupId ? db.members.filter(m => m.groupId === groupId) : [...db.members];
+      }
+      return db.members.filter(m => m.groupId === user.groupId);
+    }
+
+    function getAuthorizedReports(user = getEffectiveUser()) {
+      if (!user) return [];
+      if (user.role === 'admin') return [...db.reports];
+      return db.reports.filter(r => r.groupId === user.groupId);
+    }
+
+    /* -----------------------------------------------------------------
+       4. 샘플 데이터 시드 (2026-11-15 ~ 2026-12-20, 4개 구역 28명)
+    ----------------------------------------------------------------- */
+    function buildSeedData() {
+      const groups = [
+        { id: 'g1', name: '1구역 (은혜 구역)', shortName: '1구역', subName: '은혜 구역', meetingDay: '주일 오후 2:00', place: '본관 201호' },
+        { id: 'g2', name: '2구역 (소망 구역)', shortName: '2구역', subName: '소망 구역', meetingDay: '주일 오후 2:30', place: '비전센터 301호' },
+        { id: 'g3', name: '3구역 (사랑 구역)', shortName: '3구역', subName: '사랑 구역', meetingDay: '수요일 오전 10:30', place: '교육관 102호' },
+        { id: 'g4', name: '4구역 (기쁨 구역)', shortName: '4구역', subName: '기쁨 구역', meetingDay: '주일 오후 3:00', place: '카페 온유 별실' }
+      ];
+
+      const users = [
+        { id: 'u_pastor', username: 'pastor', pin: '0000', name: '담임목사', role: 'admin', groupId: null, active: true, title: '전체 1~4구역 관리' },
+        { id: 'u_l1', username: 'leader1', pin: '1111', name: '김은혜', role: 'leader', groupId: 'g1', active: true, title: '1구역 (은혜 구역) 리더' },
+        { id: 'u_l2', username: 'leader2', pin: '2222', name: '박준호', role: 'leader', groupId: 'g2', active: true, title: '2구역 (소망 구역) 리더' },
+        { id: 'u_l3', username: 'leader3', pin: '3333', name: '이수진', role: 'leader', groupId: 'g3', active: true, title: '3구역 (사랑 구역) 리더' },
+        { id: 'u_l4', username: 'leader4', pin: '4444', name: '최민석', role: 'leader', groupId: 'g4', active: true, title: '4구역 (기쁨 구역) 리더' }
+      ];
+
+      const rawMembers = {
+        g1: [
+          ['김은혜', '구역장', '010-2101-1001'], ['정다솜', '권사', '010-2101-1002'], ['한승우', '집사', '010-2101-1003'],
+          ['윤서현', '집사', '010-2101-1004'], ['조민재', '청년', '010-2101-1005'], ['강하린', '성도', '010-2101-1006'], ['오태준', '성도', '010-2101-1007']
+        ],
+        g2: [
+          ['박준호', '구역장', '010-3202-2001'], ['송미경', '권사', '010-3202-2002'], ['배성훈', '집사', '010-3202-2003'],
+          ['임지유', '집사', '010-3202-2004'], ['신동현', '성도', '010-3202-2005'], ['문채원', '청년', '010-3202-2006'], ['서우진', '성도', '010-3202-2007']
+        ],
+        g3: [
+          ['이수진', '구역장', '010-4303-3001'], ['김태호', '권사', '010-4303-3002'], ['홍은비', '집사', '010-4303-3003'],
+          ['황도윤', '청년', '010-4303-3004'], ['류지아', '성도', '010-4303-3005'], ['권하은', '성도', '010-4303-3006'], ['장서준', '집사', '010-4303-3007']
+        ],
+        g4: [
+          ['최민석', '구역장', '010-5404-4001'], ['노지민', '권사', '010-5404-4002'], ['양시우', '집사', '010-5404-4003'],
+          ['백서아', '새가족', '010-5404-4004'], ['안재민', '성도', '010-5404-4005'], ['유나영', '청년', '010-5404-4006'], ['전우성', '집사', '010-5404-4007']
+        ]
+      };
+
+      const members = [];
+      Object.entries(rawMembers).forEach(([groupId, list]) => {
+        list.forEach(([name, role, phone], idx) => {
+          members.push({ id: `m_${groupId}_${idx + 1}`, groupId, name, role, phone, active: true, careNote: '' });
+        });
+      });
+      // 샘플 돌봄 메모
+      members.find(m => m.name === '신동현').careNote = '12월 초 지방 출장 후 컨디션 저하. 이번 주 안부 전화 예정.';
+      members.find(m => m.name === '조민재').careNote = '주일 2부 예배는 잘 나오나 학업으로 구역모임 참여가 어려움.';
+
+      const topics = [
+        '시편 23:1-6 — 여호와는 나의 목자시니',
+        '빌립보서 4:6-7 — 아무것도 염려하지 말고',
+        '감사절 특별 나눔 — 한 해의 감사 제목',
+        '로마서 8:28 — 합력하여 선을 이루느니라',
+        '마태복음 5:13-16 — 세상의 소금과 빛',
+        '누가복음 2:10-14 — 기쁨의 좋은 소식'
+      ];
+
+      const reports = [];
+      let rId = 1;
+
+      WEEKS.forEach((weekDate, wIdx) => {
+        groups.forEach((g, gIdx) => {
+          const gMembers = members.filter(m => m.groupId === g.id);
+          const leader = users.find(u => u.groupId === g.id);
+          const isCellPaused = (g.id === 'g2' && weekDate === '2026-11-29');
+          const isSundayDoneOnly = (g.id === 'g3' && weekDate === '2026-12-20');
+
+          const records = gMembers.map((m, mIdx) => {
+            let sunStatus = 'present';
+            let sunService = (mIdx % 3 === 0) ? '1부' : (mIdx % 3 === 1 ? '2부' : '3부');
+            let sunNote = '';
+            let cellStatus = isCellPaused ? '' : 'present';
+            let cellNote = '';
+
+            // 1) 동시 2주+ 연속 결석 (긴급 심방 대상자): 2구역 신동현, 4구역 안재민
+            if (m.name === '신동현' && wIdx >= 3) {
+              sunStatus = 'absent'; sunService = ''; sunNote = '지방 장기 출장 및 건강 회복';
+              cellStatus = isCellPaused ? '' : 'absent'; cellNote = '연락 확인 중';
+            } else if (m.name === '안재민' && wIdx >= 4) {
+              sunStatus = 'absent'; sunService = ''; sunNote = '교대 근무';
+              cellStatus = 'absent'; cellNote = '개인 사정';
+            }
+            // 2) 주일○ · 구역× (심방 권장 패턴): 1구역 조민재, 3구역 황도윤
+            else if (m.name === '조민재' && wIdx >= 3) {
+              sunStatus = 'present'; sunService = '2부';
+              cellStatus = 'absent'; cellNote = '대학 시험/과제 일정';
+            } else if (m.name === '황도윤' && wIdx >= 3 && wIdx <= 4) {
+              sunStatus = 'present'; sunService = '3부';
+              cellStatus = 'absent'; cellNote = '주말 아르바이트';
+            }
+            // 3) 주일× · 구역○ (주일은 결석이나 구역모임 참석): 1구역 강하린, 4구역 유나영
+            else if (m.name === '강하린' && wIdx === 5) {
+              sunStatus = 'excused'; sunService = ''; sunNote = '가족 병원 동행';
+              cellStatus = 'present'; cellNote = '저녁 구역모임 참석';
+            } else if (m.name === '유나영' && wIdx === 5) {
+              sunStatus = 'absent'; sunService = ''; sunNote = '오전 일정';
+              cellStatus = 'present'; cellNote = '오후 모임 합류';
+            }
+            // 4) 온라인 및 사유 결석 다수
+            else if ((wIdx + gIdx + mIdx) % 9 === 0) {
+              sunStatus = 'online'; sunService = '2부'; sunNote = '온라인 예배';
+              cellStatus = isCellPaused ? '' : 'online'; cellNote = '줌(Zoom) 참여';
+            } else if ((wIdx + gIdx + mIdx) % 11 === 0) {
+              sunStatus = 'excused'; sunService = ''; sunNote = '지방 가족 방문';
+              cellStatus = isCellPaused ? '' : 'excused'; cellNote = '사전 연락';
+            }
+
+            // 주일완료(sunday_done) 보고서는 구역출석 미입력 상태로 유지
+            if (isSundayDoneOnly) {
+              cellStatus = '';
+              cellNote = '';
+            }
+
+            return {
+              memberId: m.id,
+              name: m.name,
+              sunday: { status: sunStatus, service: sunService, note: sunNote },
+              cell: { status: cellStatus, note: cellNote }
+            };
+          });
+
+          let reportStatus = 'submitted';
+          if (isSundayDoneOnly) reportStatus = 'sunday_done';
+          else if (wIdx <= 3) reportStatus = 'reviewed';
+
+          reports.push({
+            id: `rpt_${rId++}`,
+            groupId: g.id,
+            groupName: g.name,
+            weekDate,
+            author: leader ? leader.name : '담임목사',
+            authorId: leader ? leader.id : 'u_pastor',
+            reportStatus,
+            isCellPaused,
+            cellPauseReason: isCellPaused ? '추수감사절 후 가족모임 및 교회 행사로 구역휴회' : '',
+            topic: topics[wIdx % topics.length],
+            sharing: isCellPaused
+              ? '이번 주는 구역모임 휴회로 각 가정에서 감사 제목을 나누며 예배드렸습니다.'
+              : `${g.subName} 성도들이 말씀을 삶의 자리에 어떻게 적용할지 진솔하게 나누며 은혜를 누렸습니다.`,
+            prayer: `${g.subName} 가정의 평안과 성도들의 건강, 연말 이웃 섬김을 위해 함께 기도합니다.`,
+            visitationNote: (g.id === 'g2' && wIdx === 5) ? '신동현 성도님 3주 연속 결석으로 주중 안부 심방 요청드립니다.' : '',
+            nextSchedule: '다음 주일 동일 시간 및 장소',
+            records,
+            pastorFeedback: reportStatus === 'reviewed'
+              ? `귀한 섬김과 나눔에 감사합니다. ${g.subName} 성도들을 위해 함께 중보하겠습니다.`
+              : '',
+            pastorConfirmedAt: reportStatus === 'reviewed' ? `${weekDate} 19:30` : '',
+            updatedAt: `${weekDate}T17:00:00`
+          });
+        });
+      });
+
+      return { groups, users, members, reports };
+    }
+
+    function saveDB() {
+      try {
+        localStorage.setItem(STORAGE_CONFIG.keys.db, JSON.stringify(db));
+      } catch (e) {
+        console.warn('저장 실패:', e);
+      }
+      if (firebaseRuntime.connected && firebaseRuntime.db) {
+        try {
+          firebaseRuntime.db.collection('church_sg_state').doc('main').set({
+            payload: JSON.stringify(db),
+            updatedAt: new Date().toISOString()
+          }).catch(err => console.warn('Firestore 동기화 실패:', err));
+        } catch (err) {
+          console.warn('Firestore 저장 오류:', err);
+        }
+      }
+    }
+
+    function normalizeDB() {
+      db.groups = (db.groups || []).map(g => ({
+        ...g,
+        archived: Boolean(g.archived),
+        shortName: g.shortName || (g.name ? g.name.split(' ')[0] : '구역'),
+        subName: g.subName || ''
+      }));
+      db.members = (db.members || []).map(m => ({
+        ...m,
+        position: m.position || (m.role === '구역장' ? '리더' : '구역원'),
+        status: m.status || (m.active === false ? '휴면' : '활동'),
+        active: m.status ? ['활동', '새가족'].includes(m.status) : (m.active !== false),
+        careNote: m.careNote || ''
+      }));
+      db.users = (db.users || []).map(u => ({ ...u, active: u.active !== false }));
+      db.reports = db.reports || [];
+    }
+
+    function loadDB() {
+      try {
+        const raw = localStorage.getItem(STORAGE_CONFIG.keys.db);
+        if (raw) {
+          db = JSON.parse(raw);
+          normalizeDB();
+          return;
+        }
+      } catch (e) {
+        console.warn('로드 실패, 시드 복원:', e);
+      }
+      db = buildSeedData();
+      normalizeDB();
+      saveDB();
+    }
+
+    /* -----------------------------------------------------------------
+       5. 통계 계산 엔진 (주일 / 구역 분리 + 동시출석 + 교차불일치 + 장기결석)
+    ----------------------------------------------------------------- */
+    function isPresentStatus(status, incOnline = includeOnline) {
+      if (status === 'present') return true;
+      if (incOnline && status === 'online') return true;
+      return false;
+    }
+
+    function calcReportStats(report, incOnline = includeOnline) {
+      const recs = report.records || [];
+      const total = recs.length;
+      const sunPresent = recs.filter(r => r.sunday?.status === 'present').length;
+      const sunOnline = recs.filter(r => r.sunday?.status === 'online').length;
+      const sunCount = sunPresent + (incOnline ? sunOnline : 0);
+      const sunRate = total > 0 ? Math.round((sunCount / total) * 100) : 0;
+
+      const cellEligible = !report.isCellPaused && report.reportStatus !== 'sunday_done';
+      const cellPresent = cellEligible ? recs.filter(r => r.cell?.status === 'present').length : 0;
+      const cellOnline = cellEligible ? recs.filter(r => r.cell?.status === 'online').length : 0;
+      const cellCount = cellPresent + (incOnline ? cellOnline : 0);
+      const cellRate = (cellEligible && total > 0) ? Math.round((cellCount / total) * 100) : null;
+
+      let bothPresent = 0, sunOnly = 0, cellOnly = 0, bothAbsent = 0;
+      if (cellEligible) {
+        recs.forEach(r => {
+          const sp = isPresentStatus(r.sunday?.status, incOnline);
+          const cp = isPresentStatus(r.cell?.status, incOnline);
+          if (sp && cp) bothPresent++;
+          else if (sp && !cp) sunOnly++;
+          else if (!sp && cp) cellOnly++;
+          else bothAbsent++;
+        });
+      }
+
+      return {
+        total, sunPresent, sunOnline, sunCount, sunRate,
+        cellEligible, cellPresent, cellOnline, cellCount, cellRate,
+        bothPresent, sunOnly, cellOnly, bothAbsent
+      };
+    }
+
+    function aggregateWeekStats(reports, incOnline = includeOnline) {
+      let total = 0, sunPresent = 0, sunOnline = 0;
+      let cellTotal = 0, cellPresent = 0, cellOnline = 0;
+      let bothPresent = 0, sunOnly = 0, cellOnly = 0, bothAbsent = 0;
+      let cellActiveReports = 0;
+
+      reports.forEach(r => {
+        const s = calcReportStats(r, incOnline);
+        total += s.total;
+        sunPresent += s.sunPresent;
+        sunOnline += s.sunOnline;
+        if (s.cellEligible) {
+          cellActiveReports++;
+          cellTotal += s.total;
+          cellPresent += s.cellPresent;
+          cellOnline += s.cellOnline;
+          bothPresent += s.bothPresent;
+          sunOnly += s.sunOnly;
+          cellOnly += s.cellOnly;
+          bothAbsent += s.bothAbsent;
+        }
+      });
+
+      const sunCount = sunPresent + (incOnline ? sunOnline : 0);
+      const cellCount = cellPresent + (incOnline ? cellOnline : 0);
+
+      return {
+        total, sunPresent, sunOnline, sunCount,
+        sunRate: total > 0 ? Math.round((sunCount / total) * 100) : 0,
+        cellTotal, cellPresent, cellOnline, cellCount, cellActiveReports,
+        cellRate: cellTotal > 0 ? Math.round((cellCount / cellTotal) * 100) : 0,
+        bothPresent, sunOnly, cellOnly, bothAbsent,
+        bothRate: cellTotal > 0 ? Math.round((bothPresent / cellTotal) * 100) : 0
+      };
+    }
+
+    function getMemberAnalytics(member, authReports, incOnline = includeOnline) {
+      const mReports = authReports
+        .filter(r => r.groupId === member.groupId)
+        .sort((a, b) => a.weekDate.localeCompare(b.weekDate));
+
+      let sunDen = 0, sunNum = 0, cellDen = 0, cellNum = 0;
+      const timeline = [];
+
+      WEEKS.forEach(w => {
+        const r = mReports.find(item => item.weekDate === w);
+        const rec = r ? (r.records || []).find(x => x.memberId === member.id) : null;
+        if (!r || !rec) {
+          timeline.push({ weekDate: w, hasReport: false });
+          return;
+        }
+        const sStatus = rec.sunday?.status || '';
+        const cPaused = r.isCellPaused;
+        const cPending = r.reportStatus === 'sunday_done';
+        const cStatus = (!cPaused && !cPending) ? (rec.cell?.status || '') : '';
+
+        if (sStatus) {
+          sunDen++;
+          if (isPresentStatus(sStatus, incOnline)) sunNum++;
+        }
+        if (cStatus) {
+          cellDen++;
+          if (isPresentStatus(cStatus, incOnline)) cellNum++;
+        }
+
+        timeline.push({
+          weekDate: w,
+          hasReport: true,
+          reportId: r.id,
+          sunStatus: sStatus,
+          sunService: rec.sunday?.service || '',
+          sunNote: rec.sunday?.note || '',
+          cellStatus: cStatus,
+          cellPaused: cPaused,
+          cellPending: cPending,
+          cellNote: rec.cell?.note || ''
+        });
+      });
+
+      // 연속 결석 계산 (최신 주부터 역순)
+      let sunStreak = 0, cellStreak = 0, bothStreak = 0;
+      let sunDone = false, cellDone = false, bothDone = false;
+
+      for (let i = timeline.length - 1; i >= 0; i--) {
+        const t = timeline[i];
+        if (!t.hasReport) continue;
+        const sp = t.sunStatus ? isPresentStatus(t.sunStatus, incOnline) : null;
+        const cp = (!t.cellPaused && !t.cellPending && t.cellStatus) ? isPresentStatus(t.cellStatus, incOnline) : null;
+
+        if (!sunDone && sp !== null) {
+          if (!sp) sunStreak++; else sunDone = true;
+        }
+        if (!cellDone && cp !== null) {
+          if (!cp) cellStreak++; else cellDone = true;
+        }
+        if (!bothDone && sp !== null && cp !== null) {
+          if (!sp && !cp) bothStreak++; else bothDone = true;
+        }
+      }
+
+      const latest = timeline.find(t => t.weekDate === dashboardWeek) || timeline[timeline.length - 1];
+      const latestSunPresent = latest && latest.sunStatus ? isPresentStatus(latest.sunStatus, incOnline) : null;
+      const latestCellPresent = latest && !latest.cellPaused && !latest.cellPending && latest.cellStatus ? isPresentStatus(latest.cellStatus, incOnline) : null;
+
+      return {
+        member,
+        timeline,
+        sunRate: sunDen > 0 ? Math.round((sunNum / sunDen) * 100) : 0,
+        cellRate: cellDen > 0 ? Math.round((cellNum / cellDen) * 100) : 0,
+        sunStreak,
+        cellStreak,
+        bothStreak,
+        isSunOnlyLatest: latestSunPresent === true && latestCellPresent === false,
+        isCellOnlyLatest: latestSunPresent === false && latestCellPresent === true
+      };
+    }
+
+    /* -----------------------------------------------------------------
+       6. UI 유틸 (Toast, Confirm, SVG 툴팁, CSV)
+    ----------------------------------------------------------------- */
+    function showToast(msg, type = 'success') {
+      const box = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const cls = type === 'error' ? 'bg-rose-600' : type === 'warning' ? 'bg-amber-600' : 'bg-slate-900';
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-white text-xs sm:text-sm font-semibold shadow-lg transition-all duration-200 ${cls}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 220);
+      }, 2600);
+    }
+
+    function openConfirm(title, message, onOk) {
+      document.getElementById('cm-title').textContent = title;
+      document.getElementById('cm-msg').textContent = message;
+      confirmAction = onOk;
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    function showSvgTooltip(e, html) {
+      const tip = document.getElementById('svg-chart-tooltip');
+      tip.innerHTML = html;
+      tip.classList.remove('hidden');
+      const x = e.clientX || (e.touches && e.touches[0]?.clientX) || 0;
+      const y = e.clientY || (e.touches && e.touches[0]?.clientY) || 0;
+      tip.style.left = `${x}px`;
+      tip.style.top = `${y}px`;
+    }
+
+    function hideSvgTooltip() {
+      document.getElementById('svg-chart-tooltip').classList.add('hidden');
+    }
+
+    function downloadCSV(filename, headers, rows) {
+      const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const csv = '\uFEFF' + [headers.map(esc).join(','), ...rows.map(r => r.map(esc).join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`${filename} 다운로드 완료`);
+    }
+
+    function statusBadgeHTML(status, labelOverride = '') {
+      if (!status || !STATUS_META[status]) return `<span class="inline-flex px-1.5 py-0.5 rounded bg-slate-100 text-slate-400 text-[10px] font-semibold">-</span>`;
+      const m = STATUS_META[status];
+      return `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border" style="background:${m.bg};color:${m.text};border-color:${m.border}">${labelOverride || m.short}</span>`;
+    }
+
+    /* -----------------------------------------------------------------
+       7. 인터랙티브 SVG 차트 컴포넌트
+    ----------------------------------------------------------------- */
+    function renderDualLineChartSVG(reports) {
+      const W = 560, H = 220, padL = 36, padR = 20, padT = 22, padB = 34;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      const points = WEEKS.map((w, idx) => {
+        const wReports = reports.filter(r => r.weekDate === w);
+        const s = aggregateWeekStats(wReports, includeOnline);
+        const x = padL + (plotW * idx) / (WEEKS.length - 1);
+        const ySun = padT + plotH - (s.sunRate / 100) * plotH;
+        const yCell = padT + plotH - (s.cellRate / 100) * plotH;
+        return { w, label: w.slice(5).replace('-', '/'), s, x, ySun, yCell };
+      });
+
+      const sunPath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.ySun.toFixed(1)}`).join(' ');
+      const cellPath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.yCell.toFixed(1)}`).join(' ');
+
+      const gridLines = [0, 25, 50, 75, 100].map(val => {
+        const y = padT + plotH - (val / 100) * plotH;
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="3 3" stroke-width="1"/>
+                <text x="${padL - 6}" y="${y + 4}" text-anchor="end" fill="#64748B" font-size="10">${val}%</text>`;
+      }).join('');
+
+      const xLabels = points.map(p => `<text x="${p.x}" y="${H - 10}" text-anchor="middle" fill="#64748B" font-size="10" font-weight="600">${p.label}</text>`).join('');
+
+      const dots = points.map(p => `
+        <circle cx="${p.x}" cy="${p.ySun}" r="5" fill="#2563EB" stroke="#fff" stroke-width="2" class="cursor-pointer svg-tip-target"
+          data-tip="<div class='font-bold mb-0.5'>${p.w} 주일출석</div><div>${p.s.sunCount}/${p.s.total}명 (<b>${p.s.sunRate}%</b>)</div><div class='text-slate-300'>현장 ${p.s.sunPresent} · 온라인 ${p.s.sunOnline}</div>" />
+        <circle cx="${p.x}" cy="${p.yCell}" r="5" fill="#0F766E" stroke="#fff" stroke-width="2" class="cursor-pointer svg-tip-target"
+          data-tip="<div class='font-bold mb-0.5'>${p.w} 구역출석</div><div>${p.s.cellCount}/${p.s.cellTotal}명 (<b>${p.s.cellRate}%</b>)</div><div class='text-slate-300'>현장 ${p.s.cellPresent} · 온라인 ${p.s.cellOnline}</div>" />
+      `).join('');
+
+      return `
+        <div class="w-full">
+          <div class="flex items-center gap-4 text-[11px] font-semibold mb-2">
+            <span class="inline-flex items-center gap-1.5 text-blue-700"><span class="w-3 h-0.5 bg-blue-600 inline-block rounded"></span>주일출석률</span>
+            <span class="inline-flex items-center gap-1.5 text-teal-700"><span class="w-3 h-0.5 bg-teal-700 inline-block rounded"></span>구역출석률</span>
+          </div>
+          <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto overflow-visible">
+            ${gridLines}
+            ${xLabels}
+            <path d="${sunPath}" fill="none" stroke="#2563EB" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+            <path d="${cellPath}" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+            ${dots}
+          </svg>
+        </div>
+      `;
+    }
+
+    function renderGroupBarChartSVG(groups, weekReports) {
+      const W = 520, H = 220, padL = 36, padR = 16, padT = 22, padB = 34;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const slotW = plotW / Math.max(groups.length, 1);
+
+      const gridLines = [0, 25, 50, 75, 100].map(val => {
+        const y = padT + plotH - (val / 100) * plotH;
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="3 3" stroke-width="1"/>
+                <text x="${padL - 6}" y="${y + 4}" text-anchor="end" fill="#64748B" font-size="10">${val}%</text>`;
+      }).join('');
+
+      const bars = groups.map((g, idx) => {
+        const r = weekReports.find(item => item.groupId === g.id);
+        const s = r ? calcReportStats(r, includeOnline) : { sunRate: 0, cellRate: 0, sunCount: 0, total: 0, cellCount: 0, cellEligible: false };
+        const cx = padL + slotW * idx + slotW / 2;
+        const barW = Math.min(24, slotW * 0.28);
+
+        const hSun = (s.sunRate / 100) * plotH;
+        const hCell = s.cellEligible ? ((s.cellRate || 0) / 100) * plotH : 0;
+
+        return `
+          <rect x="${cx - barW - 2}" y="${padT + plotH - hSun}" width="${barW}" height="${hSun}" rx="4" fill="#2563EB" class="cursor-pointer svg-tip-target"
+            data-tip="<div class='font-bold'>${g.name} 주일출석</div><div>${s.sunCount}/${s.total}명 (<b>${s.sunRate}%</b>)</div>" />
+          <rect x="${cx + 2}" y="${padT + plotH - hCell}" width="${barW}" height="${Math.max(hCell, s.cellEligible ? 0 : 2)}" rx="4" fill="${s.cellEligible ? '#0F766E' : '#CBD5E1'}" class="cursor-pointer svg-tip-target"
+            data-tip="<div class='font-bold'>${g.name} 구역출석</div><div>${s.cellEligible ? `${s.cellCount}/${s.total}명 (<b>${s.cellRate}%</b>)` : (r?.isCellPaused ? '구역휴회 (집계 제외)' : '주일완료 / 구역 미입력')}</div>" />
+          <text x="${cx}" y="${H - 10}" text-anchor="middle" fill="#475569" font-size="11" font-weight="600">${g.shortName}</text>
+        `;
+      }).join('');
+
+      return `
+        <div class="w-full">
+          <div class="flex items-center gap-4 text-[11px] font-semibold mb-2">
+            <span class="inline-flex items-center gap-1.5 text-blue-700"><span class="w-2.5 h-2.5 bg-blue-600 inline-block rounded-sm"></span>주일출석</span>
+            <span class="inline-flex items-center gap-1.5 text-teal-700"><span class="w-2.5 h-2.5 bg-teal-700 inline-block rounded-sm"></span>구역출석</span>
+          </div>
+          <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto overflow-visible">
+            ${gridLines}
+            ${bars}
+          </svg>
+        </div>
+      `;
+    }
+
+    /* -----------------------------------------------------------------
+       8. 로그인 · 로그아웃 · 미리보기 · 네비게이션
+    ----------------------------------------------------------------- */
+    function renderQuickLogin() {
+      const box = document.getElementById('quick-login-list');
+      box.innerHTML = db.users.filter(u => u.active !== false).map(u => {
+        const isAdm = u.role === 'admin';
+        return `
+          <button type="button" data-quick-login="${u.username}" class="w-full text-left p-3 rounded-2xl border ${isAdm ? 'border-admin-200 bg-admin-50/70 hover:bg-admin-100/70' : 'border-leader-200 bg-leader-50/70 hover:bg-leader-100/70'} transition flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-xl ${isAdm ? 'bg-admin-700' : 'bg-leader-700'} text-white text-xs font-bold flex items-center justify-center shrink-0">${isAdm ? '목' : u.name.charAt(0)}</div>
+              <div class="min-w-0">
+                <p class="text-sm font-bold text-slate-900 truncate">${u.name} <span class="text-xs font-medium text-slate-500">(${u.username})</span></p>
+                <p class="text-[11px] font-semibold ${isAdm ? 'text-admin-700' : 'text-leader-700'} truncate">${u.title || (isAdm ? '전체 구역 관리' : '전용 구역 리더')}</p>
+              </div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">PIN ${u.pin}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function doLogin(username, pin) {
+      const u = db.users.find(x => x.username === username.trim() && x.pin === pin.trim() && x.active !== false);
+      if (!u) {
+        const err = document.getElementById('login-error');
+        err.textContent = '아이디 또는 PIN이 올바르지 않거나 비활성 계정입니다.';
+        err.classList.remove('hidden');
+        return;
+      }
+      document.getElementById('login-error').classList.add('hidden');
+      currentUser = { ...u };
+      impersonatedLeader = null;
+      dashboardGroupFilter = 'all';
+      localStorage.setItem(STORAGE_CONFIG.keys.session, JSON.stringify({ username: u.username }));
+      enterApp();
+      showToast(`${u.name}님 환영합니다.`);
+    }
+
+    function doLogout() {
+      currentUser = null;
+      impersonatedLeader = null;
+      formDraft = null;
+      localStorage.removeItem(STORAGE_CONFIG.keys.session);
+      document.body.dataset.role = 'admin';
+      document.getElementById('authenticated-app').classList.add('hidden');
+      document.getElementById('login-screen').classList.remove('hidden');
+      document.getElementById('login-form').reset();
+      renderQuickLogin();
+    }
+
+    function enterApp() {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('authenticated-app').classList.remove('hidden');
+      activeTab = 'dashboard';
+      syncShell();
+      renderActivePage();
+    }
+
+    function syncShell() {
+      const u = getEffectiveUser();
+      const adm = isAdminView();
+      const grp = !adm ? db.groups.find(g => g.id === u.groupId) : null;
+
+      document.body.dataset.role = adm ? 'admin' : 'leader';
+      const roleText = adm ? '관리자 · 전체 구역' : `${grp ? grp.shortName : '내 구역'} 리더 전용`;
+      document.getElementById('sidebar-role-badge').textContent = roleText;
+      document.getElementById('header-role-badge').textContent = roleText;
+      document.getElementById('sidebar-avatar').textContent = u.name.charAt(0);
+      document.getElementById('sidebar-user-name').textContent = u.name;
+      document.getElementById('sidebar-user-sub').textContent = adm ? `전체 ${db.groups.length}개 구역` : (grp ? grp.name : '내 구역');
+      document.getElementById('header-user-pill').textContent = `${u.name} (${adm ? '목회자' : (grp?.shortName || '리더')})`;
+
+      // 목회자 전용 리더 화면 미리보기
+      const impBox = document.getElementById('sidebar-impersonate-box');
+      const impBanner = document.getElementById('impersonation-banner');
+      if (currentUser && currentUser.role === 'admin') {
+        impBox.classList.remove('hidden');
+        document.getElementById('impersonate-buttons').innerHTML = db.groups.map(g => `
+          <button type="button" data-impersonate="${g.id}" class="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold text-left transition ${impersonatedLeader && impersonatedLeader.groupId === g.id ? 'bg-amber-100 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}">
+            ${g.shortName} (${g.subName}) 보기
+          </button>
+        `).join('');
+
+        if (impersonatedLeader) {
+          impBanner.classList.remove('hidden');
+          document.getElementById('impersonation-text').textContent = `${grp ? grp.shortName : ''} 리더 화면 미리보기 중 (${impersonatedLeader.name})`;
+        } else {
+          impBanner.classList.add('hidden');
+        }
+      } else {
+        impBox.classList.add('hidden');
+        impBanner.classList.add('hidden');
+      }
+
+      // 네비게이션 (모바일 하단 5개 탭 고정)
+      const navItems = [
+        { id: 'dashboard', label: '대시보드', icon: ICONS.dashboard },
+        { id: 'attendance', label: '출석체크', icon: ICONS.check },
+        { id: 'matrix', label: '출석현황표', icon: ICONS.matrix },
+        { id: 'reports', label: '보고서', icon: ICONS.reports },
+        { id: 'manage', label: adm ? '관리' : '성도관리', icon: ICONS.manage }
+      ];
+
+      document.getElementById('sidebar-nav').innerHTML = navItems.map(n => `
+        <button type="button" data-tab="${n.id}" class="w-full min-h-[42px] px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2.5 transition ${activeTab === n.id ? 'bg-accent-soft text-accent' : 'text-slate-600 hover:bg-slate-100'}">
+          ${n.icon}<span>${n.label}</span>
+        </button>
+      `).join('');
+
+      document.getElementById('tablet-nav').innerHTML = navItems.map(n => `
+        <button type="button" data-tab="${n.id}" class="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${activeTab === n.id ? 'bg-accent-soft text-accent' : 'text-slate-600 hover:bg-slate-100'}">
+          ${n.icon}<span>${n.label}</span>
+        </button>
+      `).join('');
+
+      document.getElementById('mobile-nav').innerHTML = navItems.map(n => `
+        <button type="button" data-tab="${n.id}" class="flex-1 min-h-[46px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition ${activeTab === n.id ? 'bg-accent-soft text-accent' : 'text-slate-500'}">
+          ${n.icon}<span>${n.label}</span>
+        </button>
+      `).join('');
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      syncShell();
+      renderActivePage();
+    }
+
+    function renderActivePage() {
+      const main = document.getElementById('main-content');
+      const titles = {
+        dashboard: ['대시보드', '주일출석과 구역출석 지표 및 교차 분석 알림을 확인합니다.'],
+        attendance: ['출석체크 / 보고서 작성', '주일예배 출석과 구역모임 출석을 분리·통합 기록합니다.'],
+        matrix: ['성도별 출석현황표', '최근 6주간 주일(주)·구역(구) 출석 기록을 한눈에 비교합니다.'],
+        reports: ['보고서 목록 / 피드백', '누적 보고서 조회, 목회자 확인 및 CSV 내보내기를 지원합니다.'],
+        manage: [isAdminView() ? '구역 · 멤버 · 계정 관리' : '내 구역 성도 관리', isAdminView() ? '전체 구역, 리더 계정, 성도 명단을 관리합니다.' : '본인 구역 성도를 추가·수정·비활성화할 수 있습니다.']
+      };
+      document.getElementById('page-title').textContent = titles[activeTab][0];
+      document.getElementById('page-subtitle').textContent = titles[activeTab][1];
+
+      if (activeTab === 'dashboard') renderDashboardPage(main);
+      else if (activeTab === 'attendance') renderAttendanceFormPage(main);
+      else if (activeTab === 'matrix') renderMatrixPage(main);
+      else if (activeTab === 'reports') renderReportsPage(main);
+      else if (activeTab === 'manage') renderManagePage(main);
+    }
+
+    /* -----------------------------------------------------------------
+       9. 페이지 1: 대시보드 (주일·구역 통합 KPI / SVG 차트 / 교차 알림)
+    ----------------------------------------------------------------- */
+    function renderDashboardPage(container) {
+      const adm = isAdminView();
+      const authGroups = getAuthorizedGroups();
+      const allAuthReports = getAuthorizedReports();
+      const validGroupIds = new Set(authGroups.map(g => g.id));
+
+      if (dashboardGroupFilter !== 'all' && !validGroupIds.has(dashboardGroupFilter)) {
+        dashboardGroupFilter = 'all';
+      }
+
+      const targetGroups = (adm && dashboardGroupFilter !== 'all')
+        ? authGroups.filter(g => g.id === dashboardGroupFilter)
+        : authGroups;
+      const targetGroupIds = new Set(targetGroups.map(g => g.id));
+
+      const filteredReports = allAuthReports.filter(r => targetGroupIds.has(r.groupId));
+      const weekReports = filteredReports.filter(r => r.weekDate === dashboardWeek);
+      const wkStats = aggregateWeekStats(weekReports, includeOnline);
+
+      const wIdx = WEEKS.indexOf(dashboardWeek);
+      const prevWeek = wIdx > 0 ? WEEKS[wIdx - 1] : null;
+      const prevStats = prevWeek
+        ? aggregateWeekStats(filteredReports.filter(r => r.weekDate === prevWeek), includeOnline)
+        : null;
+
+      const fmtDelta = (cur, prev, hasPrev) => {
+        if (!hasPrev) return '';
+        const diff = cur - prev;
+        if (diff > 0) return `<span class="text-emerald-600 font-bold">▲${diff}%p</span>`;
+        if (diff < 0) return `<span class="text-rose-600 font-bold">▼${Math.abs(diff)}%p</span>`;
+        return `<span class="text-slate-400">전주 동일</span>`;
+      };
+
+      const submittedCnt = weekReports.filter(r => ['submitted', 'reviewed'].includes(r.reportStatus)).length;
+      const sundayDoneCnt = weekReports.filter(r => r.reportStatus === 'sunday_done').length;
+
+      // 성도별 분석 및 교차 알림 목록
+      const targetMembers = getAuthorizedMembers().filter(m => targetGroupIds.has(m.groupId) && isMemberActive(m));
+      const analytics = targetMembers.map(m => getMemberAnalytics(m, filteredReports, includeOnline));
+
+      const bothStreakList = analytics.filter(a => a.bothStreak >= 2);
+      const sunOnlyList = analytics.filter(a => a.isSunOnlyLatest);
+      const cellOnlyList = analytics.filter(a => a.isCellOnlyLatest);
+      const singleStreakList = analytics.filter(a => a.bothStreak < 2 && (a.sunStreak >= 2 || a.cellStreak >= 2));
+
+      const alertMap = new Map();
+      [...bothStreakList, ...sunOnlyList, ...cellOnlyList, ...singleStreakList].forEach(a => alertMap.set(a.member.id, a));
+      const alertAll = [...alertMap.values()];
+
+      let alertItems = alertAll;
+      if (dashboardAlertTab === 'both') alertItems = bothStreakList;
+      else if (dashboardAlertTab === 'sunOnly') alertItems = sunOnlyList;
+      else if (dashboardAlertTab === 'cellOnly') alertItems = cellOnlyList;
+      else if (dashboardAlertTab === 'streak') alertItems = singleStreakList;
+
+      container.innerHTML = `
+        <div class="fade-in space-y-4">
+          <!-- 상단 필터 바 -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="db-week" class="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none">
+                ${[...WEEKS].reverse().map(w => `<option value="${w}" ${w === dashboardWeek ? 'selected' : ''}>${w} (주일)</option>`).join('')}
+              </select>
+              ${adm ? `
+                <select id="db-group" class="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none">
+                  <option value="all" ${dashboardGroupFilter === 'all' ? 'selected' : ''}>전체 구역 (${authGroups.length}개)</option>
+                  ${authGroups.map(g => `<option value="${g.id}" ${dashboardGroupFilter === g.id ? 'selected' : ''}>${g.name}</option>`).join('')}
+                </select>
+              ` : `
+                <span class="px-3 py-2 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 text-xs font-bold">${authGroups[0]?.name || '내 구역'}</span>
+              `}
+            </div>
+            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input type="checkbox" id="db-online" ${includeOnline ? 'checked' : ''} class="w-4 h-4 accent-blue-600" />
+              <span>온라인 출석 포함</span>
+            </label>
+          </div>
+
+          <!-- KPI 카드 5종 -->
+          <div class="v-kpi-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div class="bg-white rounded-2xl border border-blue-200 p-4 shadow-sm">
+              <p class="text-[11px] font-bold text-blue-700">주일출석률</p>
+              <div class="flex items-baseline gap-2 mt-1">
+                <span class="text-2xl font-extrabold text-slate-900">${wkStats.sunRate}%</span>
+                <span class="text-[11px]">${fmtDelta(wkStats.sunRate, prevStats?.sunRate || 0, Boolean(prevStats && prevStats.total > 0))}</span>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1">${wkStats.sunCount}/${wkStats.total}명 (현장 ${wkStats.sunPresent} · 온 ${wkStats.sunOnline})</p>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-teal-200 p-4 shadow-sm">
+              <p class="text-[11px] font-bold text-teal-700">구역출석률</p>
+              <div class="flex items-baseline gap-2 mt-1">
+                <span class="text-2xl font-extrabold text-slate-900">${wkStats.cellActiveReports > 0 ? `${wkStats.cellRate}%` : '-'}</span>
+                <span class="text-[11px]">${fmtDelta(wkStats.cellRate, prevStats?.cellRate || 0, Boolean(prevStats && prevStats.cellTotal > 0 && wkStats.cellActiveReports > 0))}</span>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1">${wkStats.cellActiveReports > 0 ? `${wkStats.cellCount}/${wkStats.cellTotal}명 (현장 ${wkStats.cellPresent} · 온 ${wkStats.cellOnline})` : '휴회 또는 미입력'}</p>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-emerald-200 p-4 shadow-sm">
+              <p class="text-[11px] font-bold text-emerald-700">동시출석 (주일+구역)</p>
+              <p class="text-2xl font-extrabold text-slate-900 mt-1">${wkStats.cellActiveReports > 0 ? `${wkStats.bothRate}%` : '-'}</p>
+              <p class="text-[11px] text-slate-500 mt-1">${wkStats.cellActiveReports > 0 ? `${wkStats.bothPresent}/${wkStats.cellTotal}명 동시 참석` : '구역 집계 대기'}</p>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-amber-200 p-4 shadow-sm">
+              <p class="text-[11px] font-bold text-amber-700">교차 불일치</p>
+              <p class="text-2xl font-extrabold text-amber-700 mt-1">${wkStats.sunOnly + wkStats.cellOnly}명</p>
+              <p class="text-[11px] text-slate-500 mt-1">주○·구× ${wkStats.sunOnly}명 / 주×·구○ ${wkStats.cellOnly}명</p>
+            </div>
+
+            <div class="v-kpi-span-mobile bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+              <p class="text-[11px] font-bold text-slate-600">보고서 제출 현황</p>
+              <p class="text-2xl font-extrabold text-slate-900 mt-1">${submittedCnt}<span class="text-sm font-semibold text-slate-400"> / ${targetGroups.length}</span></p>
+              <p class="text-[11px] text-slate-500 mt-1">주일완료 ${sundayDoneCnt} · 미제출 ${Math.max(targetGroups.length - submittedCnt - sundayDoneCnt, 0)}</p>
+            </div>
+          </div>
+
+          <!-- 차트 2종 -->
+          <div class="v-chart-grid grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+              <h3 class="text-sm font-bold text-slate-900 mb-3">최근 6주 주일 · 구역 출석률 추이</h3>
+              ${renderDualLineChartSVG(filteredReports)}
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+              <h3 class="text-sm font-bold text-slate-900 mb-3">${dashboardWeek} 구역별 출석 비교</h3>
+              ${renderGroupBarChartSVG(targetGroups, weekReports)}
+            </div>
+          </div>
+
+          <!-- 하단: 돌봄 알림 & 주차별 제출 현황 -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-sm font-bold text-slate-900">심방 · 돌봄 알림 (${alertAll.length}명)</h3>
+                <div class="inline-flex flex-wrap p-1 bg-slate-100 rounded-xl gap-1 text-[11px] font-bold">
+                  ${[
+                    ['all', `전체 (${alertAll.length})`],
+                    ['both', `동시결석 (${bothStreakList.length})`],
+                    ['sunOnly', `주○·구× (${sunOnlyList.length})`],
+                    ['cellOnly', `주×·구○ (${cellOnlyList.length})`],
+                    ['streak', `단독연속 (${singleStreakList.length})`]
+                  ].map(([id, lbl]) => `
+                    <button type="button" data-alert-tab="${id}" class="px-2 py-1 rounded-lg transition ${dashboardAlertTab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">${lbl}</button>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="space-y-2 max-h-72 overflow-y-auto pr-1">
+                ${alertItems.map(a => {
+                  const g = db.groups.find(x => x.id === a.member.groupId);
+                  const badges = [];
+                  if (a.bothStreak >= 2) badges.push(`<span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">동시 ${a.bothStreak}주</span>`);
+                  if (a.isSunOnlyLatest) badges.push(`<span class="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">주일○·구역×</span>`);
+                  if (a.isCellOnlyLatest) badges.push(`<span class="px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">주일×·구역○</span>`);
+                  if (a.bothStreak < 2 && a.sunStreak >= 2) badges.push(`<span class="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">주일 ${a.sunStreak}주</span>`);
+                  if (a.bothStreak < 2 && a.cellStreak >= 2) badges.push(`<span class="px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[10px] font-bold">구역 ${a.cellStreak}주</span>`);
+                  return `
+                    <button type="button" data-open-member="${a.member.id}" class="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900 truncate">${a.member.name} <span class="font-normal text-slate-500">${a.member.role} · ${g ? g.shortName : ''}</span></p>
+                        <p class="text-[11px] text-slate-500 truncate mt-0.5">${a.member.careNote || `주일 ${a.sunRate}% · 구역 ${a.cellRate}%`}</p>
+                      </div>
+                      <div class="flex flex-wrap justify-end gap-1 shrink-0">${badges.join('')}</div>
+                    </button>
+                  `;
+                }).join('') || `<div class="p-6 text-center text-xs text-slate-400">해당 조건의 알림 대상 성도가 없습니다.</div>`}
+              </div>
+            </div>
+
+            <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <h3 class="text-sm font-bold text-slate-900">${dashboardWeek} 구역별 보고서 상태</h3>
+              <div class="space-y-2">
+                ${targetGroups.map(g => {
+                  const r = weekReports.find(item => item.groupId === g.id);
+                  if (!r) {
+                    return `
+                      <div class="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex items-center justify-between gap-2">
+                        <div>
+                          <p class="text-xs font-bold text-slate-800">${g.name}</p>
+                          <p class="text-[11px] text-slate-400">미작성</p>
+                        </div>
+                        <button type="button" data-go-att-group="${g.id}" class="px-2.5 py-1 rounded-lg bg-accent text-white text-[11px] font-bold">작성하기</button>
+                      </div>
+                    `;
+                  }
+                  const s = calcReportStats(r, includeOnline);
+                  const sm = REPORT_STATUS_META[r.reportStatus] || REPORT_STATUS_META.draft;
+                  return `
+                    <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="text-xs font-bold text-slate-900">${g.shortName}</span>
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${sm.bg} ${sm.text} ${sm.border}">${sm.label}</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 mt-0.5">주일 ${s.sunRate}% · 구역 ${r.isCellPaused ? '휴회' : s.cellEligible ? `${s.cellRate}%` : '미입력'}</p>
+                      </div>
+                      <div class="flex gap-1 shrink-0">
+                        ${r.reportStatus === 'sunday_done' || r.reportStatus === 'draft'
+                          ? `<button type="button" data-go-att-group="${g.id}" class="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold">이어 작성</button>`
+                          : `<button type="button" data-open-report="${r.id}" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 text-[11px] font-bold">상세</button>`
+                        }
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('db-week').addEventListener('change', e => {
+        dashboardWeek = e.target.value;
+        renderDashboardPage(container);
+      });
+      document.getElementById('db-group')?.addEventListener('change', e => {
+        dashboardGroupFilter = e.target.value;
+        renderDashboardPage(container);
+      });
+      document.getElementById('db-online').addEventListener('change', e => {
+        includeOnline = e.target.checked;
+        renderDashboardPage(container);
+      });
+      container.querySelectorAll('[data-alert-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          dashboardAlertTab = btn.dataset.alertTab;
+          renderDashboardPage(container);
+        });
+      });
+      container.querySelectorAll('[data-go-att-group]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          initFormDraft(btn.dataset.goAttGroup, dashboardWeek);
+          switchTab('attendance');
+        });
+      });
+    }
+
+    /* -----------------------------------------------------------------
+       13. 페이지 5: 관리자 전용 구역·명단·엑셀·클라우드 관리 / 리더 성도조회
+    ----------------------------------------------------------------- */
+    function isMemberActive(m) {
+      if (m.status) return ['활동', '새가족'].includes(m.status);
+      return m.active !== false;
+    }
+
+    function renderManagePage(container) {
+      const adm = isAdminView();
+      if (!adm) {
+        const authMembers = getAuthorizedMembers();
+        const grp = getAuthorizedGroups()[0];
+        container.innerHTML = `
+          <div class="fade-in space-y-4">
+            <div class="bg-white rounded-2xl border border-teal-200 p-4 shadow-sm">
+              <h3 class="text-sm font-bold text-teal-800">${grp ? grp.name : '내 구역'} 성도 명단 (${authMembers.filter(isMemberActive).length}명 활동)</h3>
+              <p class="text-xs text-slate-500 mt-1">구역 추가·삭제, 엑셀 일괄 세팅, 클라우드 설정은 목회자(관리자) 전용 기능입니다.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              ${authMembers.map(m => `
+                <button type="button" data-open-member="${m.id}" class="text-left p-3.5 rounded-xl border border-slate-200 bg-white hover:border-teal-300 shadow-sm">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-sm font-bold text-slate-900">${m.name} <span class="text-xs font-normal text-slate-500">${m.role}</span></span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${m.status || '활동'}</span>
+                  </div>
+                  <p class="text-[11px] text-slate-500 mt-1">${m.phone || '연락처 미등록'}</p>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const storageBadge = firebaseRuntime.connected
+        ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Firebase 실시간 동기화 연결됨</span>`
+        : `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>로컬 저장 모드 (현재 브라우저 전용)</span>`;
+
+      container.innerHTML = `
+        <div class="fade-in space-y-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+            <div class="inline-flex flex-wrap p-1 bg-slate-100 rounded-xl gap-1">
+              ${[
+                ['zones', '구역 관리'],
+                ['members', '성도 명단 관리'],
+                ['excel', '엑셀 일괄 세팅 · 백업'],
+                ['cloud', '저장 · 클라우드 설정']
+              ].map(([id, label]) => `
+                <button type="button" data-mg-tab="${id}" class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${manageSubTab === id ? 'bg-white text-admin-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}">${label}</button>
+              `).join('')}
+            </div>
+            ${storageBadge}
+          </div>
+          <div id="mg-sub-content" class="space-y-4"></div>
+        </div>
+      `;
+
+      container.querySelectorAll('[data-mg-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          manageSubTab = btn.dataset.mgTab;
+          renderManagePage(container);
+        });
+      });
+
+      const sub = document.getElementById('mg-sub-content');
+      if (manageSubTab === 'zones') renderManageZonesSub(sub);
+      else if (manageSubTab === 'members') renderManageMembersSub(sub);
+      else if (manageSubTab === 'excel') renderManageExcelSub(sub);
+      else if (manageSubTab === 'cloud') renderManageCloudSub(sub);
+    }
+
+    /* (A) 구역 관리 CRUD */
+    function renderManageZonesSub(sub) {
+      const groups = [...db.groups];
+      sub.innerHTML = `
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900">전체 구역 목록 (${groups.filter(g => !g.archived).length}개 운영중 / ${groups.filter(g => g.archived).length}개 보관)</h3>
+              <p class="text-[11px] text-slate-500">출석 기록이 있는 구역은 안전하게 '보관' 처리하는 것을 권장합니다.</p>
+            </div>
+            <button type="button" id="btn-add-zone" class="min-h-[38px] px-4 rounded-xl bg-admin-700 hover:bg-admin-800 text-white text-xs font-bold">+ 새 구역 추가</button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs min-w-[700px] border-collapse">
+              <thead class="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
+                <tr>
+                  <th class="px-3 py-2.5">구역명</th>
+                  <th class="px-3 py-2.5">활동 성도</th>
+                  <th class="px-3 py-2.5">담당 리더 (ID)</th>
+                  <th class="px-3 py-2.5">모임 요일·시간</th>
+                  <th class="px-3 py-2.5">누적 보고서</th>
+                  <th class="px-3 py-2.5">상태</th>
+                  <th class="px-3 py-2.5 text-right">관리</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${groups.map(g => {
+                  const mCount = db.members.filter(m => m.groupId === g.id && isMemberActive(m)).length;
+                  const rCount = db.reports.filter(r => r.groupId === g.id).length;
+                  const leader = db.users.find(u => u.role === 'leader' && u.groupId === g.id);
+                  return `
+                    <tr class="${g.archived ? 'bg-slate-50 opacity-75' : ''}">
+                      <td class="px-3 py-2.5 font-bold text-slate-900">${g.name}</td>
+                      <td class="px-3 py-2.5">${mCount}명</td>
+                      <td class="px-3 py-2.5">${leader ? `${leader.name} <span class="text-slate-400">(${leader.username})</span>` : '<span class="text-rose-500">미배정</span>'}</td>
+                      <td class="px-3 py-2.5 text-slate-600">${g.meetingDay || '-'}</td>
+                      <td class="px-3 py-2.5 font-semibold">${rCount}건</td>
+                      <td class="px-3 py-2.5">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${g.archived ? 'bg-slate-200 text-slate-600' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">${g.archived ? '보관' : '운영중'}</span>
+                      </td>
+                      <td class="px-3 py-2.5 text-right space-x-1 whitespace-nowrap">
+                        <button type="button" data-edit-zone="${g.id}" class="px-2 py-1 rounded-lg border border-slate-200 bg-white font-semibold hover:bg-slate-50">수정</button>
+                        <button type="button" data-archive-zone="${g.id}" class="px-2 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 font-semibold">${g.archived ? '복구' : '보관'}</button>
+                        <button type="button" data-delete-zone="${g.id}" class="px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-semibold">삭제</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 인라인 구역 추가/수정 폼 컨테이너 -->
+        <div id="zone-form-slot"></div>
+      `;
+
+      const openZoneForm = (zone = null) => {
+        const leader = zone ? db.users.find(u => u.role === 'leader' && u.groupId === zone.id) : null;
+        const slot = document.getElementById('zone-form-slot');
+        slot.innerHTML = `
+          <form id="zone-crud-form" class="bg-white rounded-2xl border-2 border-admin-200 p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h4 class="text-sm font-bold text-admin-700">${zone ? `'${zone.name}' 수정` : '새 구역 추가 (리더 계정 자동 생성)'}</h4>
+              <button type="button" id="zf-cancel" class="text-xs font-semibold text-slate-500 hover:text-slate-800">닫기</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">구역명 *</label>
+                <input type="text" id="zf-name" required value="${zone ? zone.name.replace(/"/g, '&quot;') : ''}" placeholder="예: 5구역 (믿음 구역)" class="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 outline-none" />
+              </div>
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">모임 요일 · 시간</label>
+                <input type="text" id="zf-day" value="${zone ? (zone.meetingDay || '').replace(/"/g, '&quot;') : ''}" placeholder="예: 주일 오후 2:00" class="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 outline-none" />
+              </div>
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">장소 / 비고</label>
+                <input type="text" id="zf-place" value="${zone ? (zone.place || '').replace(/"/g, '&quot;') : ''}" placeholder="예: 교육관 203호" class="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 outline-none" />
+              </div>
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">담당 리더 이름 *</label>
+                <input type="text" id="zf-lname" required value="${leader ? leader.name.replace(/"/g, '&quot;') : ''}" placeholder="예: 김영수" class="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 outline-none" />
+              </div>
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">리더 로그인 ID *</label>
+                <input type="text" id="zf-lid" required value="${leader ? leader.username.replace(/"/g, '&quot;') : ''}" placeholder="예: leader5" class="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 outline-none" />
+              </div>
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">초기 비밀번호(4자리 PIN)</label>
+                <input type="text" id="zf-pin" maxlength="4" value="${leader ? leader.pin : '1234'}" placeholder="1234" class="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 outline-none" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button type="submit" class="min-h-[38px] px-5 rounded-xl bg-admin-700 hover:bg-admin-800 text-white text-xs font-bold">${zone ? '수정 저장' : '구역 및 리더 생성'}</button>
+            </div>
+          </form>
+        `;
+        document.getElementById('zf-cancel').addEventListener('click', () => { slot.innerHTML = ''; });
+        document.getElementById('zone-crud-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const name = document.getElementById('zf-name').value.trim();
+          const meetingDay = document.getElementById('zf-day').value.trim();
+          const place = document.getElementById('zf-place').value.trim();
+          const lName = document.getElementById('zf-lname').value.trim();
+          const lId = document.getElementById('zf-lid').value.trim();
+          const pin = (document.getElementById('zf-pin').value.trim() || '1234').slice(0, 4);
+
+          if (!name || !lName || !lId) return;
+          const dupUser = db.users.find(u => u.username === lId && (!leader || u.id !== leader.id));
+          if (dupUser) {
+            showToast(`이미 사용 중인 로그인 ID입니다: ${lId}`, 'error');
+            return;
+          }
+
+          if (zone) {
+            zone.name = name;
+            zone.shortName = name.split(' ')[0];
+            zone.meetingDay = meetingDay;
+            zone.place = place;
+            if (leader) {
+              leader.name = lName;
+              leader.username = lId;
+              leader.pin = pin;
+              leader.title = `${name} 리더`;
+            } else {
+              db.users.push({ id: `u_${Date.now()}`, username: lId, pin, name: lName, role: 'leader', groupId: zone.id, active: true, title: `${name} 리더` });
+            }
+            showToast(`'${name}' 구역 정보가 수정되었습니다.`);
+          } else {
+            const gid = `g_${Date.now()}`;
+            db.groups.push({ id: gid, name, shortName: name.split(' ')[0], subName: '', meetingDay, place, archived: false });
+            db.users.push({ id: `u_${Date.now()}`, username: lId, pin, name: lName, role: 'leader', groupId: gid, active: true, title: `${name} 리더` });
+            showToast(`'${name}' 구역과 리더 계정(${lId}/${pin})이 생성되었습니다.`);
+          }
+          saveDB();
+          syncShell();
+          renderManageZonesSub(sub);
+        });
+      };
+
+      document.getElementById('btn-add-zone').addEventListener('click', () => openZoneForm(null));
+      sub.querySelectorAll('[data-edit-zone]').forEach(btn => {
+        btn.addEventListener('click', () => openZoneForm(db.groups.find(g => g.id === btn.dataset.editZone)));
+      });
+      sub.querySelectorAll('[data-archive-zone]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const g = db.groups.find(x => x.id === btn.dataset.archiveZone);
+          if (!g) return;
+          g.archived = !g.archived;
+          saveDB();
+          syncShell();
+          showToast(`'${g.name}' 구역이 ${g.archived ? '보관' : '복구'}되었습니다.`);
+          renderManageZonesSub(sub);
+        });
+      });
+      sub.querySelectorAll('[data-delete-zone]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const g = db.groups.find(x => x.id === btn.dataset.deleteZone);
+          if (!g) return;
+          const rCount = db.reports.filter(r => r.groupId === g.id).length;
+          const msg = rCount > 0
+            ? `'${g.name}'에는 누적 출석 보고서 ${rCount}건이 있습니다. 삭제하면 과거 보고서·소속 명단·리더 계정이 함께 삭제됩니다. 정말 삭제할까요? (일반적으로는 '보관' 권장)`
+            : `'${g.name}' (보고서 0건)을 완전 삭제하시겠습니까?`;
+          openConfirm('구역 완전 삭제', msg, () => {
+            db.groups = db.groups.filter(x => x.id !== g.id);
+            db.members = db.members.filter(m => m.groupId !== g.id);
+            db.reports = db.reports.filter(r => r.groupId !== g.id);
+            db.users = db.users.filter(u => u.groupId !== g.id);
+            saveDB();
+            syncShell();
+            showToast(`'${g.name}' 구역이 삭제되었습니다.`);
+            renderManageZonesSub(sub);
+          });
+        });
+      });
+    }
+
+    /* (B) 성도 명단 관리 CRUD + 일괄 이동/상태 변경 */
+    function renderManageMembersSub(sub) {
+      const kw = mgMemberSearch.trim().toLowerCase();
+      const filtered = db.members.filter(m => {
+        if (mgMemberGroup !== 'all' && m.groupId !== mgMemberGroup) return false;
+        if (mgMemberStatus !== 'all' && (m.status || '활동') !== mgMemberStatus) return false;
+        if (kw && !`${m.name} ${m.role} ${m.phone} ${m.careNote || ''}`.toLowerCase().includes(kw)) return false;
+        return true;
+      });
+
+      sub.innerHTML = `
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-slate-900">성도 명단 관리 (검색 결과 ${filtered.length}명 / 전체 ${db.members.length}명)</h3>
+            <button type="button" id="btn-add-member" class="min-h-[38px] px-4 rounded-xl bg-admin-700 hover:bg-admin-800 text-white text-xs font-bold">+ 성도 추가</button>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <select id="mg-f-group" class="min-h-[36px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold">
+              <option value="all">전체 구역</option>
+              ${db.groups.map(g => `<option value="${g.id}" ${mgMemberGroup === g.id ? 'selected' : ''}>${g.name}</option>`).join('')}
+            </select>
+            <select id="mg-f-status" class="min-h-[36px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold">
+              <option value="all">전체 상태</option>
+              ${MEMBER_STATUSES.map(st => `<option value="${st}" ${mgMemberStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
+            </select>
+            <input type="text" id="mg-f-search" value="${mgMemberSearch.replace(/"/g, '&quot;')}" placeholder="이름, 직분, 연락처 검색" class="min-h-[36px] flex-1 min-w-[160px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none" />
+          </div>
+
+          ${mgSelectedMemberIds.size > 0 ? `
+            <div class="p-2.5 rounded-xl bg-admin-50 border border-admin-200 flex flex-wrap items-center gap-2 text-xs">
+              <span class="font-bold text-admin-700">${mgSelectedMemberIds.size}명 선택됨</span>
+              <select id="bulk-group" class="px-2 py-1 rounded-lg border border-slate-200 bg-white">${db.groups.map(g => `<option value="${g.id}">${g.shortName}로 이동</option>`).join('')}</select>
+              <button type="button" id="btn-bulk-move" class="px-2.5 py-1 rounded-lg bg-admin-700 text-white font-bold">구역 이동</button>
+              <select id="bulk-status" class="px-2 py-1 rounded-lg border border-slate-200 bg-white">${MEMBER_STATUSES.map(st => `<option value="${st}">${st}</option>`).join('')}</select>
+              <button type="button" id="btn-bulk-status" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white font-bold">상태 변경</button>
+              <button type="button" id="btn-bulk-clear" class="ml-auto text-slate-500 font-semibold">선택 해제</button>
+            </div>
+          ` : ''}
+
+          <div id="member-form-slot"></div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs min-w-[740px] border-collapse">
+              <thead class="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
+                <tr>
+                  <th class="px-2.5 py-2.5 w-8"><input type="checkbox" id="chk-all-mem" /></th>
+                  <th class="px-2.5 py-2.5">이름</th>
+                  <th class="px-2.5 py-2.5">소속 구역</th>
+                  <th class="px-2.5 py-2.5">직분 / 역할</th>
+                  <th class="px-2.5 py-2.5">연락처</th>
+                  <th class="px-2.5 py-2.5">상태</th>
+                  <th class="px-2.5 py-2.5 text-right">관리</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${filtered.map(m => {
+                  const g = db.groups.find(x => x.id === m.groupId);
+                  const checked = mgSelectedMemberIds.has(m.id);
+                  return `
+                    <tr class="${isMemberActive(m) ? '' : 'bg-slate-50 opacity-70'}">
+                      <td class="px-2.5 py-2"><input type="checkbox" class="chk-mem" data-id="${m.id}" ${checked ? 'checked' : ''} /></td>
+                      <td class="px-2.5 py-2 font-bold text-slate-900 cursor-pointer hover:underline" data-open-member="${m.id}">${m.name}</td>
+                      <td class="px-2.5 py-2">${g ? g.shortName : '-'}</td>
+                      <td class="px-2.5 py-2">${m.role} <span class="text-slate-400">(${m.position || '구역원'})</span></td>
+                      <td class="px-2.5 py-2 text-slate-600">${m.phone || '-'}</td>
+                      <td class="px-2.5 py-2">
+                        <select data-quick-status="${m.id}" class="px-2 py-0.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold">
+                          ${MEMBER_STATUSES.map(st => `<option value="${st}" ${(m.status || '활동') === st ? 'selected' : ''}>${st}</option>`).join('')}
+                        </select>
+                      </td>
+                      <td class="px-2.5 py-2 text-right space-x-1 whitespace-nowrap">
+                        <button type="button" data-edit-member="${m.id}" class="px-2 py-1 rounded-lg border border-slate-200 bg-white font-semibold">수정/이동</button>
+                        <button type="button" data-delete-member="${m.id}" class="px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-semibold">삭제</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('') || `<tr><td colspan="7" class="p-6 text-center text-slate-400">검색 결과가 없습니다.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      const openMemberForm = (member = null) => {
+        const slot = document.getElementById('member-form-slot');
+        slot.innerHTML = `
+          <form id="member-crud-form" class="p-4 rounded-2xl border-2 border-admin-200 bg-admin-50/40 space-y-3 text-xs">
+            <div class="flex items-center justify-between">
+              <h4 class="text-sm font-bold text-admin-700">${member ? `'${member.name}' 수정 / 구역 이동` : '새 성도 추가'}</h4>
+              <button type="button" id="mf-cancel" class="text-slate-500 font-semibold">닫기</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              <input type="text" id="mf-name" required value="${member ? member.name : ''}" placeholder="이름 *" class="min-h-[36px] px-3 rounded-xl border border-slate-200 bg-white outline-none" />
+              <select id="mf-group" class="min-h-[36px] px-2.5 rounded-xl border border-slate-200 bg-white">${db.groups.map(g => `<option value="${g.id}" ${(member ? member.groupId : db.groups[0]?.id) === g.id ? 'selected' : ''}>${g.name}</option>`).join('')}</select>
+              <select id="mf-role" class="min-h-[36px] px-2.5 rounded-xl border border-slate-200 bg-white">${MEMBER_ROLES.map(r => `<option value="${r}" ${(member ? member.role : '성도') === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
+              <select id="mf-pos" class="min-h-[36px] px-2.5 rounded-xl border border-slate-200 bg-white">${MEMBER_POSITIONS.map(p => `<option value="${p}" ${(member ? (member.position || '구역원') : '구역원') === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+              <input type="text" id="mf-phone" value="${member ? (member.phone || '') : ''}" placeholder="연락처 (010-0000-0000)" class="min-h-[36px] px-3 rounded-xl border border-slate-200 bg-white outline-none" />
+              <select id="mf-status" class="min-h-[36px] px-2.5 rounded-xl border border-slate-200 bg-white">${MEMBER_STATUSES.map(st => `<option value="${st}" ${(member ? (member.status || '활동') : '활동') === st ? 'selected' : ''}>${st}</option>`).join('')}</select>
+              <input type="text" id="mf-note" value="${member ? (member.careNote || '').replace(/"/g, '&quot;') : ''}" placeholder="비고 (가족/세례/생년월일 등)" class="sm:col-span-2 min-h-[36px] px-3 rounded-xl border border-slate-200 bg-white outline-none" />
+            </div>
+            <div class="flex justify-end">
+              <button type="submit" class="min-h-[36px] px-5 rounded-xl bg-admin-700 text-white font-bold">${member ? '수정 저장 (기록 보존)' : '성도 추가'}</button>
+            </div>
+          </form>
+        `;
+        document.getElementById('mf-cancel').addEventListener('click', () => { slot.innerHTML = ''; });
+        document.getElementById('member-crud-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const name = document.getElementById('mf-name').value.trim();
+          const groupId = document.getElementById('mf-group').value;
+          const role = document.getElementById('mf-role').value;
+          const position = document.getElementById('mf-pos').value;
+          const phone = document.getElementById('mf-phone').value.trim();
+          const status = document.getElementById('mf-status').value;
+          const careNote = document.getElementById('mf-note').value.trim();
+          const active = ['활동', '새가족'].includes(status);
+
+          if (member) {
+            Object.assign(member, { name, groupId, role, position, phone, status, active, careNote });
+            showToast(`'${name}' 정보가 업데이트되었습니다.`);
+          } else {
+            db.members.push({ id: `m_${Date.now()}`, groupId, name, role, position, phone, status, active, careNote });
+            showToast(`'${name}' 성도가 추가되었습니다.`);
+          }
+          saveDB();
+          renderManageMembersSub(sub);
+        });
+      };
+
+      document.getElementById('btn-add-member').addEventListener('click', () => openMemberForm(null));
+      document.getElementById('mg-f-group').addEventListener('change', e => { mgMemberGroup = e.target.value; renderManageMembersSub(sub); });
+      document.getElementById('mg-f-status').addEventListener('change', e => { mgMemberStatus = e.target.value; renderManageMembersSub(sub); });
+      document.getElementById('mg-f-search').addEventListener('input', e => { mgMemberSearch = e.target.value; renderManageMembersSub(sub); });
+
+      document.getElementById('chk-all-mem')?.addEventListener('change', e => {
+        filtered.forEach(m => { if (e.target.checked) mgSelectedMemberIds.add(m.id); else mgSelectedMemberIds.delete(m.id); });
+        renderManageMembersSub(sub);
+      });
+      sub.querySelectorAll('.chk-mem').forEach(chk => {
+        chk.addEventListener('change', () => {
+          if (chk.checked) mgSelectedMemberIds.add(chk.dataset.id); else mgSelectedMemberIds.delete(chk.dataset.id);
+          renderManageMembersSub(sub);
+        });
+      });
+      document.getElementById('btn-bulk-move')?.addEventListener('click', () => {
+        const gid = document.getElementById('bulk-group').value;
+        db.members.forEach(m => { if (mgSelectedMemberIds.has(m.id)) m.groupId = gid; });
+        mgSelectedMemberIds.clear();
+        saveDB();
+        showToast('선택된 성도를 일괄 이동했습니다.');
+        renderManageMembersSub(sub);
+      });
+      document.getElementById('btn-bulk-status')?.addEventListener('click', () => {
+        const st = document.getElementById('bulk-status').value;
+        db.members.forEach(m => { if (mgSelectedMemberIds.has(m.id)) { m.status = st; m.active = ['활동', '새가족'].includes(st); } });
+        mgSelectedMemberIds.clear();
+        saveDB();
+        showToast('선택된 성도의 상태를 일괄 변경했습니다.');
+        renderManageMembersSub(sub);
+      });
+      document.getElementById('btn-bulk-clear')?.addEventListener('click', () => {
+        mgSelectedMemberIds.clear();
+        renderManageMembersSub(sub);
+      });
+
+      sub.querySelectorAll('[data-quick-status]').forEach(sel => {
+        sel.addEventListener('change', () => {
+          const m = db.members.find(x => x.id === sel.dataset.quickStatus);
+          if (m) { m.status = sel.value; m.active = ['활동', '새가족'].includes(sel.value); saveDB(); showToast(`${m.name} 상태가 '${sel.value}'(으)로 변경되었습니다.`); }
+        });
+      });
+      sub.querySelectorAll('[data-edit-member]').forEach(btn => {
+        btn.addEventListener('click', () => openMemberForm(db.members.find(x => x.id === btn.dataset.editMember)));
+      });
+      sub.querySelectorAll('[data-delete-member]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const m = db.members.find(x => x.id === btn.dataset.deleteMember);
+          if (!m) return;
+          openConfirm('성도 완전 삭제', `'${m.name}' 성도를 완전히 삭제하시겠습니까? (과거 기록을 보존하려면 상태 변경 '전출/휴면'을 권장합니다.)`, () => {
+            db.members = db.members.filter(x => x.id !== m.id);
+            mgSelectedMemberIds.delete(m.id);
+            saveDB();
+            showToast(`'${m.name}' 성도가 삭제되었습니다.`);
+            renderManageMembersSub(sub);
+          });
+        });
+      });
+    }
+
+    /* (C) 엑셀(.xlsx/.csv) 업로드 일괄 세팅 & 백업 */
+    const EXCEL_HEADERS = ['구역명', '이름', '직분', '역할', '연락처', '상태', '리더ID', '초기비밀번호', '모임일정', '비고'];
+
+    function exportXlsxOrCsv(filenameBase, headers, rows) {
+      if (window.XLSX) {
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, '명단');
+        XLSX.writeFile(wb, `${filenameBase}.xlsx`);
+        showToast(`${filenameBase}.xlsx 다운로드 완료`);
+      } else {
+        downloadCSV(`${filenameBase}.csv`, headers, rows);
+      }
+    }
+
+    function exportJsonBackup() {
+      const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `소그룹_전체백업_${LATEST_WEEK}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('전체 JSON 백업 다운로드 완료');
+    }
+
+    function parseCsvFallback(text) {
+      const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+      return lines.map(line => {
+        const out = [];
+        let cur = '', inQ = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') inQ = !inQ;
+          else if (ch === ',' && !inQ) { out.push(cur.trim()); cur = ''; }
+          else cur += ch;
+        }
+        out.push(cur.trim());
+        return out;
+      });
+    }
+
+    function mapExcelRow(headerRow, rawRow) {
+      const findVal = (aliases) => {
+        const idx = headerRow.findIndex(h => aliases.some(a => String(h || '').replace(/\s+/g, '').includes(a)));
+        return idx >= 0 ? String(rawRow[idx] ?? '').trim() : '';
+      };
+      return {
+        groupName: findVal(['구역명', '구역', '목장', '소그룹']),
+        name: findVal(['이름', '성명']),
+        role: findVal(['직분']) || '성도',
+        position: findVal(['역할', '직책']) || '구역원',
+        phone: findVal(['연락처', '전화번호', '휴대폰']),
+        status: findVal(['상태']) || '활동',
+        leaderId: findVal(['리더ID', '아이디', 'ID']),
+        pin: findVal(['초기비밀번호', '비밀번호', 'PIN']) || '1234',
+        meetingDay: findVal(['모임일정', '요일']),
+        careNote: findVal(['비고', '메모'])
+      };
+    }
+
+    function analyzeExcelRows(aoa) {
+      if (!aoa || aoa.length < 2) { showToast('데이터 행이 없는 파일입니다.', 'error'); return null; }
+      const headers = aoa[0];
+      const existingGroupNames = new Set(db.groups.map(g => g.name));
+      const newGroups = new Set();
+      let newCount = 0, updateCount = 0, errCount = 0;
+
+      const rows = aoa.slice(1).filter(r => r.some(c => String(c || '').trim())).map(raw => {
+        const item = mapExcelRow(headers, raw);
+        let tag = '신규', tagCls = 'bg-emerald-50 text-emerald-700 border-emerald-200', note = '';
+        if (!item.groupName || !item.name) {
+          tag = '오류'; tagCls = 'bg-rose-50 text-rose-700 border-rose-200'; note = '구역명/이름 필수 누락';
+          errCount++;
+        } else {
+          if (!existingGroupNames.has(item.groupName)) newGroups.add(item.groupName);
+          const tail = item.phone.replace(/\D/g, '').slice(-4);
+          const matched = db.members.find(m => {
+            if (m.name !== item.name) return false;
+            const mTail = (m.phone || '').replace(/\D/g, '').slice(-4);
+            return tail ? mTail === tail : true;
+          });
+          if (matched) {
+            tag = '수정/이동'; tagCls = 'bg-sky-50 text-sky-700 border-sky-200';
+            if (!tail) note = '연락처 없음(이름 단독 매칭)';
+            updateCount++;
+          } else {
+            newCount++;
+          }
+        }
+        return { ...item, tag, tagCls, note };
+      });
+      return { rows, stats: { newGroups: newGroups.size, newCount, updateCount, errCount } };
+    }
+
+    function renderManageExcelSub(sub) {
+      sub.innerHTML = `
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <h3 class="text-sm font-bold text-slate-900">1. 양식 · 현재 명단 · 백업 다운로드</h3>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="ex-dl-tpl" class="min-h-[38px] px-3.5 rounded-xl bg-admin-700 text-white text-xs font-bold">표준 빈 양식 다운로드 (.xlsx)</button>
+            <button type="button" id="ex-dl-cur" class="min-h-[38px] px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">현재 전체 명단 내보내기 (.xlsx)</button>
+            <button type="button" id="ex-dl-json" class="min-h-[38px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold">전체 데이터 백업 (.json)</button>
+            <label class="min-h-[38px] px-3.5 rounded-xl border border-slate-300 bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center cursor-pointer hover:bg-slate-100">
+              <span>백업 파일 복원 (.json)</span>
+              <input type="file" id="ex-up-json" accept=".json" class="hidden" />
+            </label>
+            <button type="button" id="btn-seed-reset-ex" class="min-h-[38px] px-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">샘플 데이터로 초기화</button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <h3 class="text-sm font-bold text-slate-900">2. 엑셀 / CSV 업로드 일괄 세팅</h3>
+          <label id="ex-dropzone" class="block border-2 border-dashed border-slate-300 hover:border-admin-600 rounded-2xl p-6 text-center cursor-pointer bg-slate-50/70 transition">
+            <p class="text-sm font-bold text-slate-800">클릭하거나 파일을 이곳에 끌어다 놓으세요</p>
+            <p class="text-xs text-slate-500 mt-1">지원 형식: .xlsx, .xls, .csv (구역명·이름·직분·역할·연락처·상태 등 한글 헤더 자동 인식)</p>
+            <input type="file" id="ex-file-input" accept=".xlsx,.xls,.csv" class="hidden" />
+          </label>
+
+          ${excelPreview ? `
+            <div class="space-y-3 pt-2">
+              <div class="flex flex-wrap gap-2 text-xs font-bold">
+                <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">새 구역 ${excelPreview.stats.newGroups}개</span>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">신규 성도 ${excelPreview.stats.newCount}명</span>
+                <span class="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200">수정/이동 ${excelPreview.stats.updateCount}명</span>
+                <span class="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">오류/건너뛰기 ${excelPreview.stats.errCount}건</span>
+              </div>
+              <div class="max-h-60 overflow-auto border border-slate-200 rounded-xl">
+                <table class="w-full text-left text-xs min-w-[600px]">
+                  <thead class="bg-slate-50 sticky top-0 border-b border-slate-200 font-bold text-slate-600">
+                    <tr><th class="px-3 py-2">결과</th><th class="px-3 py-2">구역명</th><th class="px-3 py-2">이름</th><th class="px-3 py-2">직분/역할</th><th class="px-3 py-2">연락처</th><th class="px-3 py-2">상태</th><th class="px-3 py-2">비고</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${excelPreview.rows.map(r => `
+                      <tr>
+                        <td class="px-3 py-1.5"><span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${r.tagCls}">${r.tag}</span></td>
+                        <td class="px-3 py-1.5 font-semibold">${r.groupName || '-'}</td>
+                        <td class="px-3 py-1.5 font-bold">${r.name || '-'}</td>
+                        <td class="px-3 py-1.5">${r.role} / ${r.position}</td>
+                        <td class="px-3 py-1.5">${r.phone || '-'}</td>
+                        <td class="px-3 py-1.5">${r.status}</td>
+                        <td class="px-3 py-1.5 text-slate-500">${r.note || r.careNote || '-'}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                  <input type="radio" name="ex-mode" value="merge" checked />
+                  <span>병합 (추가·갱신) — 권장: 기존 출석 기록을 보존하고 변경 정보만 반영합니다.</span>
+                </label>
+                <label class="flex items-center gap-2 font-bold text-rose-700 cursor-pointer">
+                  <input type="radio" name="ex-mode" value="replace" />
+                  <span>전체 초기화 후 세팅: 기존 명단·구역을 업로드 파일로 교체합니다.</span>
+                </label>
+                <label class="flex items-center gap-2 pl-5 text-slate-600 cursor-pointer">
+                  <input type="checkbox" id="ex-keep-reports" checked />
+                  <span>초기화 시에도 기존 출석 보고서 유지</span>
+                </label>
+              </div>
+              <div class="flex justify-end gap-2">
+                <button type="button" id="ex-cancel-preview" class="min-h-[38px] px-4 rounded-xl border border-slate-300 bg-white text-xs font-bold">미리보기 취소</button>
+                <button type="button" id="ex-apply-btn" class="min-h-[38px] px-5 rounded-xl bg-admin-700 hover:bg-admin-800 text-white text-xs font-bold">검증된 내용 반영하기</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      document.getElementById('ex-dl-tpl').addEventListener('click', () => {
+        const examples = [
+          ['1구역 (은혜 구역)', '김은혜', '집사', '리더', '010-1111-1111', '활동', 'leader1', '1111', '주일 오후 2:00', '예시 행'],
+          ['1구역 (은혜 구역)', '홍길동', '성도', '구역원', '010-2222-3333', '새가족', '', '', '', ''],
+          ['5구역 (믿음 구역)', '박소망', '권사', '리더', '010-4444-5555', '활동', 'leader5', '1234', '수요일 오전 10:30', '신규 구역 예시']
+        ];
+        exportXlsxOrCsv('소그룹_명단_표준양식', EXCEL_HEADERS, examples);
+      });
+
+      document.getElementById('ex-dl-cur').addEventListener('click', () => {
+        const rows = db.members.map(m => {
+          const g = db.groups.find(x => x.id === m.groupId);
+          const l = db.users.find(u => u.role === 'leader' && u.groupId === m.groupId);
+          const isLeader = m.position === '리더' || (l && l.name === m.name);
+          return [
+            g ? g.name : '', m.name, m.role, m.position || '구역원', m.phone || '',
+            m.status || '활동', isLeader && l ? l.username : '', isLeader && l ? l.pin : '',
+            g ? (g.meetingDay || '') : '', m.careNote || ''
+          ];
+        });
+        exportXlsxOrCsv(`소그룹_현재전체명단_${LATEST_WEEK}`, EXCEL_HEADERS, rows);
+      });
+
+      document.getElementById('ex-dl-json').addEventListener('click', exportJsonBackup);
+      document.getElementById('ex-up-json').addEventListener('change', e => {
+        const f = e.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            if (!parsed.groups || !parsed.members) throw new Error('형식 오류');
+            db = parsed;
+            normalizeDB();
+            saveDB();
+            syncShell();
+            showToast('JSON 백업 파일에서 데이터를 복원했습니다.');
+            renderActivePage();
+          } catch (err) {
+            showToast('올바른 백업 JSON 파일이 아닙니다.', 'error');
+          }
+        };
+        reader.readAsText(f);
+      });
+
+      document.getElementById('btn-seed-reset-ex').addEventListener('click', () => {
+        openConfirm('샘플 데이터 초기화', '초기 4구역 28명, 6주 샘플 데이터로 복원하시겠습니까?', () => {
+          db = buildSeedData();
+          normalizeDB();
+          saveDB();
+          syncShell();
+          showToast('샘플 데이터가 복원되었습니다.');
+          renderActivePage();
+        });
+      });
+
+      const handleFile = (file) => {
+        if (!file) return;
+        const reader = new FileReader();
+        if (file.name.toLowerCase().endsWith('.csv') || !window.XLSX) {
+          reader.onload = () => {
+            const aoa = parseCsvFallback(String(reader.result || ''));
+            excelPreview = analyzeExcelRows(aoa);
+            renderManageExcelSub(sub);
+          };
+          reader.readAsText(file, 'utf-8');
+        } else {
+          reader.onload = (ev) => {
+            const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const aoa = XLSX.utils.sheet_to_json(ws, { header: 1 });
+            excelPreview = analyzeExcelRows(aoa);
+            renderManageExcelSub(sub);
+          };
+          reader.readAsArrayBuffer(file);
+        }
+      };
+
+      document.getElementById('ex-file-input').addEventListener('change', e => handleFile(e.target.files[0]));
+      const dz = document.getElementById('ex-dropzone');
+      dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('border-admin-600', 'bg-admin-50'); });
+      dz.addEventListener('dragleave', () => { dz.classList.remove('border-admin-600', 'bg-admin-50'); });
+      dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('border-admin-600', 'bg-admin-50'); handleFile(e.dataTransfer.files[0]); });
+
+      document.getElementById('ex-cancel-preview')?.addEventListener('click', () => { excelPreview = null; renderManageExcelSub(sub); });
+      document.getElementById('ex-apply-btn')?.addEventListener('click', () => {
+        const mode = document.querySelector('input[name="ex-mode"]:checked')?.value || 'merge';
+        const keepReports = document.getElementById('ex-keep-reports')?.checked ?? true;
+        const valid = excelPreview.rows.filter(r => r.tag !== '오류');
+
+        if (mode === 'replace') {
+          db.groups = [];
+          db.members = [];
+          db.users = db.users.filter(u => u.role === 'admin');
+          if (!keepReports) db.reports = [];
+        }
+
+        let addedG = 0, addedM = 0, updM = 0;
+        valid.forEach(item => {
+          let grp = db.groups.find(g => g.name === item.groupName);
+          if (!grp) {
+            grp = { id: `g_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, name: item.groupName, shortName: item.groupName.split(' ')[0], subName: '', meetingDay: item.meetingDay || '', place: '', archived: false };
+            db.groups.push(grp);
+            addedG++;
+          } else if (item.meetingDay) {
+            grp.meetingDay = item.meetingDay;
+          }
+
+          if (item.leaderId && !db.users.find(u => u.username === item.leaderId)) {
+            db.users.push({ id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, username: item.leaderId, pin: (item.pin || '1234').slice(0, 4), name: item.name, role: 'leader', groupId: grp.id, active: true, title: `${grp.name} 리더` });
+          }
+
+          const tail = item.phone.replace(/\D/g, '').slice(-4);
+          const existing = db.members.find(m => {
+            if (m.name !== item.name) return false;
+            const mTail = (m.phone || '').replace(/\D/g, '').slice(-4);
+            return tail ? mTail === tail : true;
+          });
+          const active = ['활동', '새가족'].includes(item.status);
+          if (existing) {
+            Object.assign(existing, { groupId: grp.id, role: item.role, position: item.position, phone: item.phone || existing.phone, status: item.status, active, careNote: item.careNote || existing.careNote });
+            updM++;
+          } else {
+            db.members.push({ id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, groupId: grp.id, name: item.name, role: item.role, position: item.position, phone: item.phone, status: item.status, active, careNote: item.careNote });
+            addedM++;
+          }
+        });
+
+        excelPreview = null;
+        saveDB();
+        syncShell();
+        showToast(`반영 완료: 새 구역 ${addedG}개, 신규 성도 ${addedM}명, 수정/이동 ${updM}명`);
+        renderManageMembersSub(sub);
+      });
+    }
+
+    /* (D) 저장 · 클라우드(Firebase Firestore) 설정 & 목회자 비밀번호 변경 */
+    function renderManageCloudSub(sub) {
+      const savedFb = localStorage.getItem(STORAGE_CONFIG.keys.firebase) || '';
+      sub.innerHTML = `
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5 text-xs">
+          <h3 class="text-sm font-bold text-slate-900">배포 및 실시간 저장 안내</h3>
+          <p class="text-slate-600 leading-relaxed">
+            이 웹 앱은 <b>단일 HTML 파일</b>이므로 Netlify에 그대로 올려 단독 배포할 수 있습니다.
+            기본 상태에서는 각 기기의 브라우저(<code>localStorage</code>)에만 데이터가 저장됩니다.
+            목회자가 PC에서 올린 엑셀 명단을 여러 구역 리더가 각자 스마트폰에서 실시간으로 보고 출석 체크하려면 아래에 <b>Firebase Firestore</b> 설정 JSON을 입력해 연결해 주세요.
+          </p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 text-xs">
+          <h3 class="text-sm font-bold text-slate-900">Firebase Firestore 연동 설정</h3>
+          <textarea id="fb-config-input" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}' class="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 font-mono text-[11px] outline-none">${savedFb}</textarea>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="fb-connect-btn" class="min-h-[38px] px-4 rounded-xl bg-admin-700 text-white font-bold">설정 저장 및 연결 시도</button>
+            <button type="button" id="fb-disconnect-btn" class="min-h-[38px] px-4 rounded-xl border border-slate-300 bg-white text-slate-700 font-bold">연결 해제 (로컬 모드)</button>
+          </div>
+          ${firebaseRuntime.error ? `<p class="text-rose-600 font-semibold">${firebaseRuntime.error}</p>` : ''}
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 text-xs">
+          <h3 class="text-sm font-bold text-slate-900">목회자(pastor) 비밀번호(PIN) 변경</h3>
+          <form id="pastor-pin-form" class="flex flex-wrap items-center gap-2">
+            <input type="text" id="new-pastor-pin" maxlength="4" inputmode="numeric" required placeholder="새 4자리 PIN" class="min-h-[38px] w-36 px-3 rounded-xl border border-slate-200 bg-slate-50 outline-none" />
+            <button type="submit" class="min-h-[38px] px-4 rounded-xl bg-slate-800 text-white font-bold">비밀번호 변경</button>
+          </form>
+        </div>
+      `;
+
+      document.getElementById('fb-connect-btn').addEventListener('click', () => {
+        const raw = document.getElementById('fb-config-input').value.trim();
+        try {
+          const cfg = JSON.parse(raw);
+          localStorage.setItem(STORAGE_CONFIG.keys.firebase, JSON.stringify(cfg, null, 2));
+          firebaseRuntime.error = '';
+          showToast('Firebase 설정이 저장되었습니다. 연결을 시도합니다...');
+          initFirebaseFromConfig(cfg, () => renderManageCloudSub(sub));
+        } catch (e) {
+          firebaseRuntime.error = '올바른 JSON 형식이 아닙니다.';
+          renderManageCloudSub(sub);
+        }
+      });
+
+      document.getElementById('fb-disconnect-btn').addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_CONFIG.keys.firebase);
+        if (firebaseRuntime.unsub) firebaseRuntime.unsub();
+        firebaseRuntime = { connected: false, db: null, unsub: null, error: '' };
+        showToast('로컬 저장 모드로 전환되었습니다.');
+        renderManagePage(document.getElementById('main-content'));
+      });
+
+      document.getElementById('pastor-pin-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const pin = document.getElementById('new-pastor-pin').value.trim();
+        const pastor = db.users.find(u => u.username === 'pastor');
+        if (pastor && pin.length === 4) {
+          pastor.pin = pin;
+          saveDB();
+          showToast(`목회자(pastor) PIN이 '${pin}'(으)로 변경되었습니다.`);
+        }
+      });
+    }
+
+    function initFirebaseFromConfig(cfg, onDone) {
+      const loadScript = (src) => new Promise((resolve, reject) => {
+        if (document.querySelector(`script[src="${src}"]`)) { resolve(); return; }
+        const s = document.createElement('script');
+        s.src = src; s.onload = resolve; s.onerror = reject;
+        document.head.appendChild(s);
+      });
+      Promise.all([
+        loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js'),
+        loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js')
+      ]).then(() => {
+        if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
+        const fdb = window.firebase.firestore();
+        firebaseRuntime.db = fdb;
+        firebaseRuntime.connected = true;
+        firebaseRuntime.error = '';
+        if (firebaseRuntime.unsub) firebaseRuntime.unsub();
+        firebaseRuntime.unsub = fdb.collection('church_sg_state').doc('main').onSnapshot(snap => {
+          if (snap.exists && snap.data()?.payload) {
+            try {
+              db = JSON.parse(snap.data().payload);
+              normalizeDB();
+              localStorage.setItem(STORAGE_CONFIG.keys.db, JSON.stringify(db));
+            } catch (err) {}
+          }
+        });
+        showToast('Firebase Firestore 실시간 동기화가 연결되었습니다.');
+        if (onDone) onDone();
+      }).catch(() => {
+        firebaseRuntime.connected = false;
+        firebaseRuntime.error = 'Firebase SDK 로드 또는 연결에 실패하여 로컬 저장 모드로 계속 동작합니다.';
+        if (onDone) onDone();
+      });
+    }
+
+    /* -----------------------------------------------------------------
+       10. 페이지 2: 출석체크 / 보고서 작성 (주일·구역 2단계 워크플로우)
+    ----------------------------------------------------------------- */
+    function initFormDraft(groupId, weekDate) {
+      const existing = getAuthorizedReports().find(r => r.groupId === groupId && r.weekDate === weekDate);
+      const members = getAuthorizedMembers(getEffectiveUser(), groupId).filter(m => m.active !== false);
+
+      if (existing) {
+        const mapped = members.map(m => {
+          const prev = (existing.records || []).find(r => r.memberId === m.id);
+          return prev
+            ? JSON.parse(JSON.stringify(prev))
+            : { memberId: m.id, name: m.name, sunday: { status: 'present', service: '2부', note: '' }, cell: { status: 'present', note: '' } };
+        });
+        formDraft = {
+          existingId: existing.id,
+          groupId,
+          weekDate,
+          isCellPaused: existing.isCellPaused || false,
+          cellPauseReason: existing.cellPauseReason || '',
+          topic: existing.topic || '',
+          sharing: existing.sharing || '',
+          prayer: existing.prayer || '',
+          visitationNote: existing.visitationNote || '',
+          nextSchedule: existing.nextSchedule || '',
+          records: mapped,
+          reportStatus: existing.reportStatus
+        };
+      } else {
+        formDraft = {
+          existingId: null,
+          groupId,
+          weekDate,
+          isCellPaused: false,
+          cellPauseReason: '',
+          topic: '',
+          sharing: '',
+          prayer: '',
+          visitationNote: '',
+          nextSchedule: '다음 주일 동일 시간 및 장소',
+          records: members.map(m => ({
+            memberId: m.id,
+            name: m.name,
+            sunday: { status: 'present', service: '2부', note: '' },
+            cell: { status: 'present', note: '' }
+          })),
+          reportStatus: 'draft'
+        };
+      }
+    }
+
+    function renderAttendanceFormPage(container) {
+      const adm = isAdminView();
+      const authGroups = getAuthorizedGroups();
+      if (!formDraft || !canAccessGroup(getEffectiveUser(), formDraft.groupId)) {
+        initFormDraft(authGroups[0]?.id, LATEST_WEEK);
+      }
+
+      const calcLiveSummary = () => {
+        const total = formDraft.records.length;
+        const sunCnt = formDraft.records.filter(r => isPresentStatus(r.sunday.status, includeOnline)).length;
+        const cellCnt = formDraft.isCellPaused ? 0 : formDraft.records.filter(r => isPresentStatus(r.cell.status, includeOnline)).length;
+        const sunOnly = formDraft.isCellPaused ? 0 : formDraft.records.filter(r => isPresentStatus(r.sunday.status, includeOnline) && !isPresentStatus(r.cell.status, includeOnline)).length;
+        const bothAbs = formDraft.isCellPaused ? 0 : formDraft.records.filter(r => !isPresentStatus(r.sunday.status, includeOnline) && !isPresentStatus(r.cell.status, includeOnline)).length;
+        const sRate = total ? Math.round((sunCnt / total) * 100) : 0;
+        const cRate = total ? Math.round((cellCnt / total) * 100) : 0;
+        return `주일 ${sunCnt}/${total} (${sRate}%) · 구역 ${formDraft.isCellPaused ? '휴회' : `${cellCnt}/${total} (${cRate}%)`} · 주○/구× ${sunOnly}명 · 동시결석 ${bothAbs}명`;
+      };
+
+      const statusBtnGroup = (type, idx, curStatus) => ['present', 'online', 'excused', 'absent'].map(st => {
+        const m = STATUS_META[st];
+        const active = curStatus === st;
+        return `<button type="button" data-att-btn="${type}" data-idx="${idx}" data-val="${st}" class="px-2 py-1 rounded-lg text-[11px] font-bold border transition" style="${active ? `background:${m.bg};color:${m.text};border-color:${m.border};box-shadow:0 0 0 1px ${m.border}` : 'background:#fff;color:#64748B;border-color:#E2E8F0'}">${m.label}</button>`;
+      }).join('');
+
+      container.innerHTML = `
+        <div class="fade-in space-y-4">
+          ${formDraft.existingId ? `
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
+              선택하신 주차(${formDraft.weekDate})의 기존 보고서를 자동으로 불러왔습니다. (현재 상태: ${REPORT_STATUS_META[formDraft.reportStatus]?.label || formDraft.reportStatus})
+            </div>
+          ` : ''}
+
+          <!-- 상단 설정 카드 -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div class="v-col-1-mobile grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">주일 날짜</label>
+                <select id="f-week" class="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none">
+                  ${[...WEEKS].reverse().map(w => `<option value="${w}" ${w === formDraft.weekDate ? 'selected' : ''}>${w} (주일)</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">구역 선택</label>
+                ${adm
+                  ? `<select id="f-group" class="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none">${authGroups.map(g => `<option value="${g.id}" ${g.id === formDraft.groupId ? 'selected' : ''}>${g.name}</option>`).join('')}</select>`
+                  : `<input type="text" readonly value="${authGroups[0]?.name || ''}" class="w-full min-h-[42px] px-3 rounded-xl border border-teal-200 bg-teal-50/70 text-teal-800 text-xs font-bold outline-none" />`
+                }
+              </div>
+              <div class="flex items-end">
+                <label class="w-full min-h-[42px] px-3 rounded-xl border ${formDraft.isCellPaused ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-slate-50'} flex items-center gap-2 text-xs font-bold cursor-pointer">
+                  <input type="checkbox" id="f-paused" ${formDraft.isCellPaused ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
+                  <span>구역모임 휴회 (미진행)</span>
+                </label>
+              </div>
+            </div>
+            ${formDraft.isCellPaused ? `
+              <div>
+                <input type="text" id="f-pause-reason" value="${formDraft.cellPauseReason.replace(/"/g, '&quot;')}" placeholder="휴회 사유를 입력하세요 (예: 절기 행사, 연휴 등)" class="w-full min-h-[40px] px-3 rounded-xl border border-amber-300 bg-amber-50/50 text-xs outline-none" />
+              </div>
+            ` : ''}
+
+            <!-- 빠른 일괄 액션 -->
+            <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+              <button type="button" id="act-sun-all" class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold">주일 전원출석</button>
+              <button type="button" id="act-cell-all" class="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 text-xs font-bold" ${formDraft.isCellPaused ? 'disabled' : ''}>구역 전원출석</button>
+              <button type="button" id="act-copy" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold" ${formDraft.isCellPaused ? 'disabled' : ''}>주일출석 → 구역출석 복사</button>
+              <button type="button" id="act-reset" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-500 text-xs font-semibold">초기화</button>
+            </div>
+          </div>
+
+          <!-- 실시간 Sticky 요약 바 -->
+          <div id="live-att-summary" class="sticky top-[56px] z-10 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold shadow-md">
+            ${calcLiveSummary()}
+          </div>
+
+          <!-- PC/태블릿 테이블 뷰 -->
+          <div class="v-att-table bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse min-w-[680px]">
+                <thead class="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
+                  <tr>
+                    <th class="px-3.5 py-2.5">성도명</th>
+                    <th class="px-3.5 py-2.5 text-blue-700">주일출석 (예배부)</th>
+                    <th class="px-3.5 py-2.5 text-teal-700">구역출석</th>
+                    <th class="px-3.5 py-2.5">사유 / 비고</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${formDraft.records.map((r, idx) => `
+                    <tr>
+                      <td class="px-3.5 py-2.5 font-bold text-sm text-slate-900 whitespace-nowrap">${r.name}</td>
+                      <td class="px-3.5 py-2.5">
+                        <div class="flex flex-wrap items-center gap-1">
+                          ${statusBtnGroup('sunday', idx, r.sunday.status)}
+                          <select data-service-idx="${idx}" class="ml-1 px-1.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold">
+                            ${['', '1부', '2부', '3부', '오후'].map(sv => `<option value="${sv}" ${r.sunday.service === sv ? 'selected' : ''}>${sv || '부'}</option>`).join('')}
+                          </select>
+                        </div>
+                      </td>
+                      <td class="px-3.5 py-2.5">
+                        ${formDraft.isCellPaused
+                          ? `<span class="text-xs text-amber-600 font-semibold">휴회</span>`
+                          : `<div class="flex flex-wrap gap-1">${statusBtnGroup('cell', idx, r.cell.status)}</div>`
+                        }
+                      </td>
+                      <td class="px-3.5 py-2.5">
+                        <input type="text" data-note-idx="${idx}" value="${(r.sunday.note || r.cell.note || '').replace(/"/g, '&quot;')}" placeholder="사유/메모" class="w-full min-w-[120px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs outline-none" />
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 모바일 카드 뷰 -->
+          <div class="v-att-cards gap-2.5">
+            ${formDraft.records.map((r, idx) => {
+              const sp = isPresentStatus(r.sunday.status, includeOnline);
+              const cp = !formDraft.isCellPaused && isPresentStatus(r.cell.status, includeOnline);
+              const crossLabel = formDraft.isCellPaused ? '휴회' : (sp && cp ? '동시출석' : (sp && !cp ? '주○·구×' : (!sp && cp ? '주×·구○' : '동시결석')));
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-bold text-slate-900">${r.name}</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${crossLabel}</span>
+                  </div>
+                  <div class="space-y-1">
+                    <div class="flex items-center justify-between">
+                      <span class="text-[11px] font-bold text-blue-700">주일출석</span>
+                      <select data-service-idx="${idx}" class="px-2 py-0.5 rounded border border-slate-200 text-[10px] font-semibold">
+                        ${['', '1부', '2부', '3부', '오후'].map(sv => `<option value="${sv}" ${r.sunday.service === sv ? 'selected' : ''}>${sv || '예배부'}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div class="grid grid-cols-4 gap-1">${statusBtnGroup('sunday', idx, r.sunday.status)}</div>
+                  </div>
+                  ${!formDraft.isCellPaused ? `
+                    <div class="space-y-1">
+                      <span class="text-[11px] font-bold text-teal-700">구역출석</span>
+                      <div class="grid grid-cols-4 gap-1">${statusBtnGroup('cell', idx, r.cell.status)}</div>
+                    </div>
+                  ` : ''}
+                  <input type="text" data-note-idx="${idx}" value="${(r.sunday.note || r.cell.note || '').replace(/"/g, '&quot;')}" placeholder="사유 / 비고 입력" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs outline-none" />
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- 보고서 메모 영역 -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <h3 class="text-sm font-bold text-slate-900">보고서 메모</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input type="text" id="f-topic" value="${formDraft.topic.replace(/"/g, '&quot;')}" placeholder="말씀 본문 / 주제" class="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none" />
+              <input type="text" id="f-next" value="${formDraft.nextSchedule.replace(/"/g, '&quot;')}" placeholder="다음 모임 일정 / 장소" class="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none" />
+            </div>
+            <textarea id="f-sharing" rows="3" placeholder="말씀 나눔 요약" class="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none">${formDraft.sharing}</textarea>
+            <textarea id="f-prayer" rows="2" placeholder="주요 기도제목" class="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none">${formDraft.prayer}</textarea>
+            <input type="text" id="f-visit" value="${formDraft.visitationNote.replace(/"/g, '&quot;')}" placeholder="심방 · 특이사항" class="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none" />
+          </div>
+
+          <!-- 하단 저장 버튼 3종 -->
+          <div class="flex flex-wrap justify-end gap-2">
+            <button type="button" data-save-status="draft" class="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700">임시저장</button>
+            <button type="button" data-save-status="sunday_done" class="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">주일출석만 저장</button>
+            <button type="button" data-save-status="submitted" class="min-h-[44px] px-5 rounded-xl bg-accent text-white text-xs font-bold shadow-sm">최종 제출</button>
+          </div>
+        </div>
+      `;
+
+      const bindMetaInputs = () => {
+        formDraft.topic = document.getElementById('f-topic').value;
+        formDraft.nextSchedule = document.getElementById('f-next').value;
+        formDraft.sharing = document.getElementById('f-sharing').value;
+        formDraft.prayer = document.getElementById('f-prayer').value;
+        formDraft.visitationNote = document.getElementById('f-visit').value;
+        if (document.getElementById('f-pause-reason')) {
+          formDraft.cellPauseReason = document.getElementById('f-pause-reason').value;
+        }
+      };
+
+      document.getElementById('f-week').addEventListener('change', e => {
+        initFormDraft(formDraft.groupId, e.target.value);
+        renderAttendanceFormPage(container);
+      });
+      document.getElementById('f-group')?.addEventListener('change', e => {
+        initFormDraft(e.target.value, formDraft.weekDate);
+        renderAttendanceFormPage(container);
+      });
+      document.getElementById('f-paused').addEventListener('change', e => {
+        bindMetaInputs();
+        formDraft.isCellPaused = e.target.checked;
+        renderAttendanceFormPage(container);
+      });
+
+      // 일괄 버튼
+      document.getElementById('act-sun-all').addEventListener('click', () => {
+        bindMetaInputs();
+        formDraft.records.forEach(r => { r.sunday.status = 'present'; });
+        renderAttendanceFormPage(container);
+      });
+      document.getElementById('act-cell-all').addEventListener('click', () => {
+        if (formDraft.isCellPaused) return;
+        bindMetaInputs();
+        formDraft.records.forEach(r => { r.cell.status = 'present'; });
+        renderAttendanceFormPage(container);
+      });
+      document.getElementById('act-copy').addEventListener('click', () => {
+        if (formDraft.isCellPaused) return;
+        bindMetaInputs();
+        formDraft.records.forEach(r => { r.cell.status = r.sunday.status; r.cell.note = r.sunday.note; });
+        renderAttendanceFormPage(container);
+        showToast('주일출석 상태를 구역출석으로 복사했습니다.');
+      });
+      document.getElementById('act-reset').addEventListener('click', () => {
+        bindMetaInputs();
+        formDraft.records.forEach(r => { r.sunday.status = ''; r.cell.status = ''; r.sunday.note = ''; r.cell.note = ''; });
+        renderAttendanceFormPage(container);
+      });
+
+      // 개별 출석 버튼/셀렉트/비고
+      container.querySelectorAll('[data-att-btn]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          bindMetaInputs();
+          const type = btn.dataset.attBtn;
+          const idx = Number(btn.dataset.idx);
+          const val = btn.dataset.val;
+          formDraft.records[idx][type].status = val;
+          renderAttendanceFormPage(container);
+        });
+      });
+      container.querySelectorAll('[data-service-idx]').forEach(sel => {
+        sel.addEventListener('change', () => {
+          formDraft.records[Number(sel.dataset.serviceIdx)].sunday.service = sel.value;
+        });
+      });
+      container.querySelectorAll('[data-note-idx]').forEach(inp => {
+        inp.addEventListener('input', () => {
+          const idx = Number(inp.dataset.noteIdx);
+          formDraft.records[idx].sunday.note = inp.value;
+          formDraft.records[idx].cell.note = inp.value;
+        });
+      });
+
+      // 저장 버튼 3종
+      container.querySelectorAll('[data-save-status]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          bindMetaInputs();
+          const status = btn.dataset.saveStatus;
+          if (!canAccessGroup(getEffectiveUser(), formDraft.groupId)) {
+            showToast('저장 권한이 없는 구역입니다.', 'error');
+            return;
+          }
+          const grp = db.groups.find(g => g.id === formDraft.groupId);
+          const payload = {
+            id: formDraft.existingId || `rpt_${Date.now()}`,
+            groupId: formDraft.groupId,
+            groupName: grp ? grp.name : '',
+            weekDate: formDraft.weekDate,
+            author: getEffectiveUser().name,
+            authorId: getEffectiveUser().id,
+            reportStatus: status,
+            isCellPaused: formDraft.isCellPaused,
+            cellPauseReason: formDraft.cellPauseReason,
+            topic: formDraft.topic,
+            sharing: formDraft.sharing,
+            prayer: formDraft.prayer,
+            visitationNote: formDraft.visitationNote,
+            nextSchedule: formDraft.nextSchedule,
+            records: JSON.parse(JSON.stringify(formDraft.records)),
+            pastorFeedback: '',
+            pastorConfirmedAt: '',
+            updatedAt: new Date().toISOString()
+          };
+          const existIdx = db.reports.findIndex(r => r.id === payload.id);
+          if (existIdx >= 0) {
+            payload.pastorFeedback = db.reports[existIdx].pastorFeedback || '';
+            payload.pastorConfirmedAt = db.reports[existIdx].pastorConfirmedAt || '';
+            db.reports[existIdx] = payload;
+          } else {
+            db.reports.push(payload);
+          }
+          saveDB();
+          showToast(`${REPORT_STATUS_META[status].label} 상태로 저장되었습니다.`);
+          switchTab('reports');
+        });
+      });
+    }
+
+    /* -----------------------------------------------------------------
+       11. 페이지 3: 성도별 출석현황표 (매트릭스)
+    ----------------------------------------------------------------- */
+    function renderMatrixPage(container) {
+      const authMembers = getAuthorizedMembers().filter(m => m.active !== false);
+      const authReports = getAuthorizedReports();
+      const rowsData = authMembers
+        .map(m => getMemberAnalytics(m, authReports, includeOnline))
+        .filter(a => {
+          if (matrixSearch && !a.member.name.includes(matrixSearch.trim())) return false;
+          if (matrixCrossFilter === 'sunOnly' && !a.isSunOnlyLatest) return false;
+          if (matrixCrossFilter === 'cellOnly' && !a.isCellOnlyLatest) return false;
+          if (matrixCrossFilter === 'bothAbs' && a.bothStreak < 2) return false;
+          return true;
+        });
+
+      container.innerHTML = `
+        <div class="fade-in space-y-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+            <div class="inline-flex p-1 bg-slate-100 rounded-xl">
+              ${[['both', '주일+구역'], ['sunday', '주일만'], ['cell', '구역만']].map(([id, lbl]) => `
+                <button type="button" data-mx-mode="${id}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition ${matrixMode === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">${lbl}</button>
+              `).join('')}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="mx-cross" class="min-h-[36px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold outline-none">
+                <option value="all" ${matrixCrossFilter === 'all' ? 'selected' : ''}>전체 성도</option>
+                <option value="sunOnly" ${matrixCrossFilter === 'sunOnly' ? 'selected' : ''}>주일○·구역×</option>
+                <option value="cellOnly" ${matrixCrossFilter === 'cellOnly' ? 'selected' : ''}>주일×·구역○</option>
+                <option value="bothAbs" ${matrixCrossFilter === 'bothAbs' ? 'selected' : ''}>동시 2주+ 결석</option>
+              </select>
+              <input type="text" id="mx-search" value="${matrixSearch}" placeholder="이름 검색" class="min-h-[36px] w-28 sm:w-36 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none" />
+              <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="mx-online" ${includeOnline ? 'checked' : ''} class="w-4 h-4 accent-blue-600" />
+                <span>온라인 포함</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse min-w-[780px]">
+                <thead class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600">
+                  <tr>
+                    <th class="sticky-col px-3 py-2.5 bg-slate-50">성도명</th>
+                    <th class="px-2.5 py-2.5">구역</th>
+                    <th class="px-2.5 py-2.5">직분</th>
+                    ${WEEKS.map(w => `<th class="px-2 py-2.5 text-center">${w.slice(5).replace('-', '/')}</th>`).join('')}
+                    <th class="px-2.5 py-2.5 text-center text-blue-700">주일%</th>
+                    <th class="px-2.5 py-2.5 text-center text-teal-700">구역%</th>
+                    <th class="px-2.5 py-2.5 text-center">연속결석</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-xs">
+                  ${rowsData.map(a => {
+                    const g = db.groups.find(x => x.id === a.member.groupId);
+                    return `
+                      <tr data-open-member="${a.member.id}" class="hover:bg-slate-50 cursor-pointer transition">
+                        <td class="sticky-col px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap">${a.member.name}</td>
+                        <td class="px-2.5 py-2.5 text-slate-600 whitespace-nowrap">${g ? g.shortName : ''}</td>
+                        <td class="px-2.5 py-2.5 text-slate-500 whitespace-nowrap">${a.member.role}</td>
+                        ${a.timeline.map(t => {
+                          if (!t.hasReport) return `<td class="px-2 py-2.5 text-center text-slate-300">-</td>`;
+                          const sTag = statusBadgeHTML(t.sunStatus, t.sunStatus ? STATUS_META[t.sunStatus].short : '-');
+                          const cTag = t.cellPaused
+                            ? `<span class="inline-flex px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">휴</span>`
+                            : t.cellPending
+                              ? `<span class="inline-flex px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-bold">대</span>`
+                              : statusBadgeHTML(t.cellStatus, t.cellStatus ? STATUS_META[t.cellStatus].short : '-');
+                          return `<td class="px-2 py-2.5 text-center whitespace-nowrap">
+                            ${matrixMode === 'both' ? `<div class="inline-flex gap-0.5">${sTag}${cTag}</div>` : matrixMode === 'sunday' ? sTag : cTag}
+                          </td>`;
+                        }).join('')}
+                        <td class="px-2.5 py-2.5 text-center font-bold text-blue-700">${a.sunRate}%</td>
+                        <td class="px-2.5 py-2.5 text-center font-bold text-teal-700">${a.cellRate}%</td>
+                        <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
+                          ${a.bothStreak >= 2 ? `<span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">동시${a.bothStreak}주</span>`
+                            : a.sunStreak >= 2 ? `<span class="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">주${a.sunStreak}주</span>`
+                            : a.cellStreak >= 2 ? `<span class="px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[10px] font-bold">구${a.cellStreak}주</span>`
+                            : `<span class="text-slate-300">-</span>`}
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-500 px-1">※ 각 주 칸의 배지는 왼쪽이 <b>주일</b>, 오른쪽이 <b>구역</b>입니다. (출=출석, 온=온라인, 사=사유, 결=결석, 휴=구역휴회, 대=미입력) 성도 행을 클릭하면 개인 상세 모달이 열립니다.</p>
+        </div>
+      `;
+
+      container.querySelectorAll('[data-mx-mode]').forEach(btn => {
+        btn.addEventListener('click', () => { matrixMode = btn.dataset.mxMode; renderMatrixPage(container); });
+      });
+      document.getElementById('mx-cross').addEventListener('change', e => { matrixCrossFilter = e.target.value; renderMatrixPage(container); });
+      document.getElementById('mx-search').addEventListener('input', e => { matrixSearch = e.target.value; renderMatrixPage(container); });
+      document.getElementById('mx-online').addEventListener('change', e => { includeOnline = e.target.checked; renderMatrixPage(container); });
+    }
+
+    /* -----------------------------------------------------------------
+       12. 페이지 4: 보고서 목록 / 상세 / 피드백 / CSV 2종
+    ----------------------------------------------------------------- */
+    function renderReportsPage(container) {
+      const adm = isAdminView();
+      const authGroups = getAuthorizedGroups();
+
+      container.innerHTML = `
+        <div class="fade-in space-y-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-slate-900">${adm ? '전체 구역 보고서' : '내 구역 보고서'}</h3>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" id="btn-csv-summary" class="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1">${ICONS.download}<span>보고서 요약 CSV</span></button>
+                <button type="button" id="btn-csv-detail" class="min-h-[36px] px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold flex items-center gap-1">${ICONS.download}<span>성도별 상세 CSV</span></button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              ${adm ? `<select id="rp-group" class="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold outline-none"><option value="all">전체 구역</option>${authGroups.map(g => `<option value="${g.id}">${g.name}</option>`).join('')}</select>` : ''}
+              <select id="rp-status" class="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold outline-none">
+                <option value="all">전체 상태</option>
+                <option value="draft">임시저장</option>
+                <option value="sunday_done">주일완료</option>
+                <option value="submitted">제출완료</option>
+                <option value="reviewed">목회자 확인</option>
+                <option value="paused">구역휴회</option>
+              </select>
+              <input type="text" id="rp-kw" placeholder="주제, 나눔, 기도제목 검색" class="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none" />
+            </div>
+          </div>
+
+          <div class="v-rpt-table bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead class="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
+                  <tr>
+                    <th class="px-4 py-2.5">주차</th>
+                    <th class="px-4 py-2.5">구역</th>
+                    <th class="px-4 py-2.5 text-blue-700">주일출석</th>
+                    <th class="px-4 py-2.5 text-teal-700">구역출석</th>
+                    <th class="px-4 py-2.5">교차불일치</th>
+                    <th class="px-4 py-2.5">상태</th>
+                    <th class="px-4 py-2.5 text-right">상세</th>
+                  </tr>
+                </thead>
+                <tbody id="rp-tbody" class="divide-y divide-slate-100 text-xs"></tbody>
+              </table>
+            </div>
+          </div>
+          <div id="rp-cards" class="v-rpt-cards gap-3"></div>
+        </div>
+      `;
+
+      const draw = () => {
+        const gVal = document.getElementById('rp-group')?.value || 'all';
+        const sVal = document.getElementById('rp-status').value;
+        const kw = document.getElementById('rp-kw').value.trim().toLowerCase();
+
+        const list = getAuthorizedReports()
+          .filter(r => {
+            if (adm && gVal !== 'all' && r.groupId !== gVal) return false;
+            if (sVal === 'paused' && !r.isCellPaused) return false;
+            if (sVal !== 'all' && sVal !== 'paused' && r.reportStatus !== sVal) return false;
+            if (kw && !`${r.groupName} ${r.topic} ${r.sharing} ${r.prayer}`.toLowerCase().includes(kw)) return false;
+            return true;
+          })
+          .sort((a, b) => b.weekDate.localeCompare(a.weekDate) || a.groupId.localeCompare(b.groupId));
+
+        document.getElementById('rp-tbody').innerHTML = list.map(r => {
+          const s = calcReportStats(r, includeOnline);
+          const sm = REPORT_STATUS_META[r.reportStatus] || REPORT_STATUS_META.draft;
+          return `
+            <tr data-open-report="${r.id}" class="hover:bg-slate-50 cursor-pointer">
+              <td class="px-4 py-3 font-bold whitespace-nowrap">${r.weekDate}</td>
+              <td class="px-4 py-3 whitespace-nowrap">${r.groupName}</td>
+              <td class="px-4 py-3 font-bold text-blue-700 whitespace-nowrap">${s.sunCount}/${s.total} (${s.sunRate}%)</td>
+              <td class="px-4 py-3 font-bold text-teal-700 whitespace-nowrap">${r.isCellPaused ? '휴회' : s.cellEligible ? `${s.cellCount}/${s.total} (${s.cellRate}%)` : '미입력'}</td>
+              <td class="px-4 py-3 whitespace-nowrap">${s.cellEligible ? `주○·구× ${s.sunOnly} / 주×·구○ ${s.cellOnly}` : '-'}</td>
+              <td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${sm.bg} ${sm.text} ${sm.border}">${sm.label}</span></td>
+              <td class="px-4 py-3 text-right"><button type="button" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white font-semibold">열기</button></td>
+            </tr>
+          `;
+        }).join('') || `<tr><td colspan="7" class="p-8 text-center text-slate-400">조회된 보고서가 없습니다.</td></tr>`;
+
+        document.getElementById('rp-cards').innerHTML = list.map(r => {
+          const s = calcReportStats(r, includeOnline);
+          const sm = REPORT_STATUS_META[r.reportStatus] || REPORT_STATUS_META.draft;
+          return `
+            <div data-open-report="${r.id}" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm cursor-pointer space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-slate-900">${r.weekDate} · ${r.groupName}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${sm.bg} ${sm.text} ${sm.border}">${sm.label}</span>
+              </div>
+              <div class="flex flex-wrap gap-3 text-xs font-bold">
+                <span class="text-blue-700">주일 ${s.sunCount}/${s.total} (${s.sunRate}%)</span>
+                <span class="text-teal-700">구역 ${r.isCellPaused ? '휴회' : s.cellEligible ? `${s.cellCount}/${s.total} (${s.cellRate}%)` : '미입력'}</span>
+              </div>
+              <p class="text-xs text-slate-600 line-clamp-1">${r.topic || r.sharing || '-'}</p>
+            </div>
+          `;
+        }).join('') || `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-400">조회된 보고서가 없습니다.</div>`;
+      };
+
+      draw();
+      document.getElementById('rp-group')?.addEventListener('change', draw);
+      document.getElementById('rp-status').addEventListener('change', draw);
+      document.getElementById('rp-kw').addEventListener('input', draw);
+
+      document.getElementById('btn-csv-summary').addEventListener('click', () => {
+        const list = getAuthorizedReports().sort((a, b) => b.weekDate.localeCompare(a.weekDate));
+        const headers = ['주차', '구역', '작성자', '상태', '구역휴회', '주일출석', '주일출석률(%)', '구역출석', '구역출석률(%)', '동시출석', '주일○구역×', '주일×구역○', '주제', '목회자피드백'];
+        const rows = list.map(r => {
+          const s = calcReportStats(r, includeOnline);
+          return [r.weekDate, r.groupName, r.author, REPORT_STATUS_META[r.reportStatus]?.label, r.isCellPaused ? 'Y' : 'N', s.sunCount, s.sunRate, s.cellEligible ? s.cellCount : '', s.cellEligible ? s.cellRate : '', s.bothPresent, s.sunOnly, s.cellOnly, r.topic, r.pastorFeedback];
+        });
+        downloadCSV(`소그룹_보고서요약_${LATEST_WEEK}.csv`, headers, rows);
+      });
+
+      document.getElementById('btn-csv-detail').addEventListener('click', () => {
+        const list = getAuthorizedReports().sort((a, b) => b.weekDate.localeCompare(a.weekDate));
+        const headers = ['주차', '구역', '성도명', '주일상태', '예배부', '주일비고', '구역상태', '구역비고'];
+        const rows = [];
+        list.forEach(r => {
+          (r.records || []).forEach(rec => {
+            rows.push([
+              r.weekDate, r.groupName, rec.name,
+              STATUS_META[rec.sunday?.status]?.label || '', rec.sunday?.service || '', rec.sunday?.note || '',
+              r.isCellPaused ? '휴회' : (STATUS_META[rec.cell?.status]?.label || ''), rec.cell?.note || ''
+            ]);
+          });
+        });
+        downloadCSV(`소그룹_성도별상세출석_${LATEST_WEEK}.csv`, headers, rows);
+      });
+    }
+
+    /* -----------------------------------------------------------------
+       14. 보고서 상세 모달 & 개인 성도 상세 모달
+    ----------------------------------------------------------------- */
+    function openReportModal(reportId) {
+      const r = getAuthorizedReports().find(item => item.id === reportId);
+      if (!r) { showToast('접근 권한이 없습니다.', 'error'); return; }
+      const s = calcReportStats(r, includeOnline);
+      const adm = isAdminView();
+      const sm = REPORT_STATUS_META[r.reportStatus] || REPORT_STATUS_META.draft;
+
+      document.getElementById('rdm-group-badge').textContent = `${r.groupName} · ${sm.label}`;
+      document.getElementById('rdm-title').textContent = `${r.weekDate} 소그룹 보고서`;
+
+      document.getElementById('rdm-body').innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200"><p class="text-blue-700 font-bold">주일출석</p><p class="text-sm font-extrabold text-slate-900 mt-0.5">${s.sunCount}/${s.total} (${s.sunRate}%)</p></div>
+          <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200"><p class="text-teal-700 font-bold">구역출석</p><p class="text-sm font-extrabold text-slate-900 mt-0.5">${r.isCellPaused ? '휴회' : s.cellEligible ? `${s.cellCount}/${s.total} (${s.cellRate}%)` : '미입력'}</p></div>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><p class="text-slate-500 font-bold">동시출석</p><p class="text-sm font-extrabold text-emerald-700 mt-0.5">${s.cellEligible ? `${s.bothPresent}명` : '-'}</p></div>
+          <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200"><p class="text-amber-700 font-bold">교차불일치</p><p class="text-sm font-extrabold text-amber-700 mt-0.5">${s.cellEligible ? `${s.sunOnly + s.cellOnly}명` : '-'}</p></div>
+        </div>
+
+        ${r.isCellPaused ? `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">구역휴회 사유: ${r.cellPauseReason || '사유 미기재'}</div>` : ''}
+
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 border-b border-slate-200 font-bold text-slate-600">
+              <tr><th class="px-3 py-2">이름</th><th class="px-3 py-2">주일출석</th><th class="px-3 py-2">구역출석</th><th class="px-3 py-2">비고</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${(r.records || []).map(rec => `
+                <tr>
+                  <td class="px-3 py-2 font-bold">${rec.name}</td>
+                  <td class="px-3 py-2">${statusBadgeHTML(rec.sunday?.status, STATUS_META[rec.sunday?.status]?.label)} ${rec.sunday?.service || ''}</td>
+                  <td class="px-3 py-2">${r.isCellPaused ? '<span class="text-amber-600 font-semibold">휴회</span>' : statusBadgeHTML(rec.cell?.status, STATUS_META[rec.cell?.status]?.label)}</td>
+                  <td class="px-3 py-2 text-slate-500">${rec.sunday?.note || rec.cell?.note || '-'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="space-y-2 text-xs">
+          <div class="p-3 rounded-xl bg-slate-50"><p class="font-bold text-slate-500 mb-1">말씀 본문 / 주제</p><p class="text-slate-900 font-semibold">${r.topic || '-'}</p></div>
+          <div class="p-3 rounded-xl bg-slate-50"><p class="font-bold text-slate-500 mb-1">나눔 요약</p><p class="whitespace-pre-line leading-relaxed">${r.sharing || '-'}</p></div>
+          <div class="p-3 rounded-xl bg-slate-50"><p class="font-bold text-slate-500 mb-1">기도제목</p><p class="whitespace-pre-line leading-relaxed">${r.prayer || '-'}</p></div>
+          ${r.visitationNote ? `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200"><p class="font-bold text-rose-700 mb-1">심방 · 특이사항</p><p class="text-rose-900">${r.visitationNote}</p></div>` : ''}
+        </div>
+
+        <div class="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/50 space-y-2">
+          <p class="text-xs font-bold text-indigo-900">목회자 확인 및 피드백</p>
+          ${adm
+            ? `<textarea id="rdm-feedback" rows="2" placeholder="구역을 위한 격려와 피드백을 남겨 주세요." class="w-full p-2.5 rounded-lg border border-indigo-200 bg-white text-xs outline-none">${r.pastorFeedback || ''}</textarea>
+               <button type="button" id="rdm-confirm-btn" class="min-h-[36px] px-4 rounded-lg bg-admin-700 text-white text-xs font-bold">피드백 저장 및 확인 완료</button>`
+            : `<p class="text-xs text-slate-800">${r.pastorFeedback || '아직 등록된 피드백이 없습니다.'}</p>`
+          }
+        </div>
+      `;
+
+      document.getElementById('rdm-footer').innerHTML = `
+        <button type="button" id="rdm-print" class="min-h-[36px] px-3.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 flex items-center gap-1">${ICONS.print}<span>인쇄 (PDF 저장)</span></button>
+        <div class="flex gap-2">
+          <button type="button" id="rdm-edit" class="min-h-[36px] px-4 rounded-xl bg-accent text-white text-xs font-bold">수정하기</button>
+        </div>
+      `;
+
+      document.getElementById('report-detail-modal').classList.remove('hidden');
+
+      document.getElementById('rdm-print').addEventListener('click', () => window.print());
+      document.getElementById('rdm-edit').addEventListener('click', () => {
+        initFormDraft(r.groupId, r.weekDate);
+        document.getElementById('report-detail-modal').classList.add('hidden');
+        switchTab('attendance');
+      });
+      document.getElementById('rdm-confirm-btn')?.addEventListener('click', () => {
+        const target = db.reports.find(x => x.id === r.id);
+        if (target) {
+          target.pastorFeedback = document.getElementById('rdm-feedback').value.trim();
+          target.reportStatus = 'reviewed';
+          target.pastorConfirmedAt = LATEST_WEEK;
+          saveDB();
+          showToast('목회자 확인 및 피드백이 저장되었습니다.');
+          document.getElementById('report-detail-modal').classList.add('hidden');
+          renderActivePage();
+        }
+      });
+    }
+
+    function openMemberModal(memberId) {
+      const m = getAuthorizedMembers().find(x => x.id === memberId);
+      if (!m) { showToast('접근 권한이 없습니다.', 'error'); return; }
+      const g = db.groups.find(x => x.id === m.groupId);
+      const a = getMemberAnalytics(m, getAuthorizedReports(), includeOnline);
+
+      document.getElementById('mdm-group-badge').textContent = g ? g.name : '';
+      document.getElementById('mdm-title').textContent = `${m.name} (${m.role})`;
+
+      document.getElementById('mdm-body').innerHTML = `
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="p-3 rounded-xl bg-blue-50 border border-blue-200"><p class="text-[11px] font-bold text-blue-700">주일출석률</p><p class="text-lg font-extrabold text-blue-700">${a.sunRate}%</p></div>
+          <div class="p-3 rounded-xl bg-teal-50 border border-teal-200"><p class="text-[11px] font-bold text-teal-700">구역출석률</p><p class="text-lg font-extrabold text-teal-700">${a.cellRate}%</p></div>
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200"><p class="text-[11px] font-bold text-rose-700">동시 연속결석</p><p class="text-lg font-extrabold text-rose-700">${a.bothStreak}주</p></div>
+        </div>
+
+        <div>
+          <h4 class="text-xs font-bold text-slate-700 mb-2">최근 6주 주일 · 구역 출석 타임라인</h4>
+          <div class="space-y-1.5">
+            ${[...a.timeline].reverse().map(t => `
+              <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                <span class="font-bold text-slate-700">${t.weekDate}</span>
+                <div class="flex items-center gap-2">
+                  <span class="text-blue-700 font-semibold">주일: ${t.sunStatus ? STATUS_META[t.sunStatus].label : '-'} ${t.sunService || ''}</span>
+                  <span class="text-teal-700 font-semibold">구역: ${t.cellPaused ? '휴회' : t.cellPending ? '미입력' : (t.cellStatus ? STATUS_META[t.cellStatus].label : '-')}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <label class="block text-xs font-bold text-slate-700">돌봄 · 심방 메모</label>
+          <textarea id="mdm-care-note" rows="3" placeholder="기도제목, 심방 내용 등을 기록해 주세요." class="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none">${m.careNote || ''}</textarea>
+          <button type="button" id="mdm-save-note" class="min-h-[38px] px-4 rounded-xl bg-accent text-white text-xs font-bold">메모 저장</button>
+        </div>
+      `;
+
+      document.getElementById('member-detail-modal').classList.remove('hidden');
+      document.getElementById('mdm-save-note').addEventListener('click', () => {
+        m.careNote = document.getElementById('mdm-care-note').value.trim();
+        saveDB();
+        showToast('돌봄 메모가 저장되었습니다.');
+      });
+    }
+
+    /* -----------------------------------------------------------------
+       15. 초기화 & 전역 이벤트 위임
+    ----------------------------------------------------------------- */
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('toolbar-logo').innerHTML = ICONS.church;
+      document.getElementById('login-brand-icon').innerHTML = ICONS.church;
+      document.getElementById('sidebar-brand-icon').innerHTML = ICONS.church;
+
+      loadDB();
+      renderQuickLogin();
+
+      // 이전 세션 복원
+      try {
+        const saved = localStorage.getItem(STORAGE_CONFIG.keys.session);
+        if (saved) {
+          const { username } = JSON.parse(saved);
+          const u = db.users.find(x => x.username === username && x.active !== false);
+          if (u) { currentUser = { ...u }; enterApp(); }
+        }
+      } catch (e) {}
+
+      // 뷰 전환 바
+      document.querySelectorAll('.vp-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const stage = document.getElementById('viewport-stage');
+          stage.className = btn.dataset.vp;
+          document.querySelectorAll('.vp-btn').forEach(b => {
+            const on = b === btn;
+            b.classList.toggle('bg-white', on);
+            b.classList.toggle('text-slate-900', on);
+            b.classList.toggle('shadow-sm', on);
+            b.classList.toggle('text-slate-600', !on);
+          });
+        });
+      });
+
+      // 로그인 폼
+      document.getElementById('login-form').addEventListener('submit', e => {
+        e.preventDefault();
+        doLogin(document.getElementById('login-username').value, document.getElementById('login-pin').value);
+      });
+
+      // 전역 클릭 위임
+      document.body.addEventListener('click', e => {
+        const ql = e.target.closest('[data-quick-login]');
+        if (ql) {
+          const u = db.users.find(x => x.username === ql.dataset.quickLogin);
+          if (u) doLogin(u.username, u.pin);
+          return;
+        }
+        const tabBtn = e.target.closest('[data-tab]');
+        if (tabBtn) { switchTab(tabBtn.dataset.tab); return; }
+
+        const impBtn = e.target.closest('[data-impersonate]');
+        if (impBtn && currentUser?.role === 'admin') {
+          const leader = db.users.find(u => u.role === 'leader' && u.groupId === impBtn.dataset.impersonate);
+          if (leader) {
+            impersonatedLeader = { ...leader };
+            formDraft = null;
+            syncShell();
+            renderActivePage();
+            showToast(`${leader.name} 리더 화면 미리보기를 시작합니다.`, 'warning');
+          }
+          return;
+        }
+        const rptBtn = e.target.closest('[data-open-report]');
+        if (rptBtn) { openReportModal(rptBtn.dataset.openReport); return; }
+
+        const memBtn = e.target.closest('[data-open-member]');
+        if (memBtn) { openMemberModal(memBtn.dataset.openMember); return; }
+      });
+
+      // SVG 툴팁 이벤트
+      document.body.addEventListener('mousemove', e => {
+        const t = e.target.closest('.svg-tip-target');
+        if (t) showSvgTooltip(e, t.dataset.tip);
+        else hideSvgTooltip();
+      });
+      document.body.addEventListener('touchstart', e => {
+        const t = e.target.closest('.svg-tip-target');
+        if (t) showSvgTooltip(e, t.dataset.tip);
+      }, { passive: true });
+      document.body.addEventListener('mouseleave', hideSvgTooltip);
+
+      // 로그아웃 & 미리보기 복귀 & 모달 닫기
+      document.querySelectorAll('.btn-logout').forEach(b => b.addEventListener('click', doLogout));
+      document.getElementById('btn-exit-impersonation').addEventListener('click', () => {
+        impersonatedLeader = null;
+        formDraft = null;
+        syncShell();
+        renderActivePage();
+        showToast('목회자 관리자 화면으로 복귀했습니다.');
+      });
+      document.getElementById('rdm-close').addEventListener('click', () => document.getElementById('report-detail-modal').classList.add('hidden'));
+      document.getElementById('mdm-close').addEventListener('click', () => document.getElementById('member-detail-modal').classList.add('hidden'));
+      document.getElementById('cm-cancel').addEventListener('click', () => { document.getElementById('confirm-modal').classList.add('hidden'); confirmAction = null; });
+      document.getElementById('cm-ok').addEventListener('click', () => { if (confirmAction) confirmAction(); document.getElementById('confirm-modal').classList.add('hidden'); confirmAction = null; });
+    });
+  </script>
+</body>
+</html>
